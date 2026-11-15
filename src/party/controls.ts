@@ -122,6 +122,8 @@ export function attachKeyboard(
 /** gałka: do 0.25 nic, do 0.6 tylko obrót, dalej jazda */
 const STICK_DEAD = 0.25
 const STICK_TURN = 0.6
+/** tyle ms gałka musi stać w strefie obrotu, zanim czołg się obróci (odbicie po puszczeniu) */
+const STICK_SETTLE_MS = 80
 
 const enum Btn {
   Cross = 0,
@@ -140,17 +142,63 @@ const enum Btn {
   Right = 15,
 }
 
-const pressed = (gp: Gamepad, b: number) => gp.buttons[b]?.pressed === true
+/**
+ * Pad bez układu „standard” (np. 8BitDo przełączony na D-input): krzyżak to jedna oś
+ * „hat” (nr 9, w spoczynku ~3.29, kierunki co 2/7 od -1 = góra zgodnie z zegarem),
+ * a przyciski mają inne numery. Tłumaczymy na numery układu standard.
+ */
+const HAT_AXIS = 9
+/** numer w układzie standard → numer surowy (8BitDo D-input: A 0, B 1, X 3, Y 4, L1 6, …) */
+const DINPUT_BUTTONS: Partial<Record<number, number>> = {
+  [Btn.Cross]: 0,
+  [Btn.Circle]: 1,
+  [Btn.Square]: 3,
+  [Btn.Triangle]: 4,
+  [Btn.L1]: 6,
+  [Btn.R1]: 7,
+  [Btn.L2]: 8,
+  [Btn.R2]: 9,
+  [Btn.Share]: 10,
+  [Btn.Options]: 11,
+}
+/** pozycje „hat” 0–7 (góra, góra-prawo, … góra-lewo) → wciśnięte strzałki krzyżaka */
+const HAT_DIRS: number[][] = [
+  [Btn.Up],
+  [Btn.Up, Btn.Right],
+  [Btn.Right],
+  [Btn.Right, Btn.Down],
+  [Btn.Down],
+  [Btn.Down, Btn.Left],
+  [Btn.Left],
+  [Btn.Left, Btn.Up],
+]
+
+const isDinput = (gp: Gamepad) => gp.mapping !== 'standard' && gp.axes.length > HAT_AXIS
+
+/** wciśnięte przyciski w numeracji układu standard (jak PlayStation / Xbox) */
+export function standardButtons(gp: Gamepad): boolean[] {
+  if (!isDinput(gp)) return gp.buttons.map((b) => b.pressed)
+  const out = Array.from({ length: 16 }, () => false)
+  for (const [std, raw] of Object.entries(DINPUT_BUTTONS)) {
+    out[Number(std)] = gp.buttons[raw!]?.pressed === true
+  }
+  const hat = gp.axes[HAT_AXIS] ?? 9
+  if (hat >= -1.05 && hat <= 1.05) {
+    for (const b of HAT_DIRS[Math.round((hat + 1) / (2 / 7)) % 8]!) out[b] = true
+  }
+  return out
+}
 
 /** stan jednego pada: krzyżak = jazda, lewa gałka = obrót/jazda, ✕ / □ / R1 / R2 = ogień */
-export function readGamepad(gp: Gamepad): PadInput {
-  const fire = [Btn.Cross, Btn.Square, Btn.R1, Btn.R2].some((b) => pressed(gp, b))
+export function readGamepad(gp: Gamepad, buttons = standardButtons(gp)): PadInput {
+  const pressed = (b: number) => buttons[b] === true
+  const fire = [Btn.Cross, Btn.Square, Btn.R1, Btn.R2].some(pressed)
   let direction: Direction | null = null
   let turnOnly = false
-  if (pressed(gp, Btn.Up)) direction = 'up'
-  else if (pressed(gp, Btn.Down)) direction = 'down'
-  else if (pressed(gp, Btn.Left)) direction = 'left'
-  else if (pressed(gp, Btn.Right)) direction = 'right'
+  if (pressed(Btn.Up)) direction = 'up'
+  else if (pressed(Btn.Down)) direction = 'down'
+  else if (pressed(Btn.Left)) direction = 'left'
+  else if (pressed(Btn.Right)) direction = 'right'
   else {
     const x = gp.axes[0] ?? 0
     const y = gp.axes[1] ?? 0
@@ -183,17 +231,24 @@ export interface GamepadHandlers {
 /** czyta pady co klatkę (Gamepad API nie ma zdarzeń dla przycisków) */
 export function watchGamepads(handlers: GamepadHandlers): () => void {
   if (typeof navigator.getGamepads !== 'function') return () => {}
-  const last = new Map<number, { input: PadInput; buttons: boolean[] }>()
+  const last = new Map<
+    number,
+    { input: PadInput; buttons: boolean[]; raw: PadInput; rawSince: number }
+  >()
   let raf = 0
-  const tick = () => {
+  const tick = (now: number) => {
     const pads = navigator.getGamepads()
     const seen = new Set<number>()
     for (const gp of pads) {
       if (gp == null || !gp.connected) continue
       seen.add(gp.index)
-      const input = readGamepad(gp)
-      const buttons = gp.buttons.map((b) => b.pressed)
+      const buttons = standardButtons(gp)
+      const raw = readGamepad(gp, buttons)
       const prev = last.get(gp.index)
+      const rawSince = prev != null && sameInput(prev.raw, raw) ? prev.rawSince : now
+      // puszczona gałka odbija na chwilę na drugą stronę — sam obrót dopiero, gdy chwilę trwa
+      const input =
+        raw.turnOnly && now - rawSince < STICK_SETTLE_MS ? { ...IDLE_INPUT, fire: raw.fire } : raw
       if (prev == null) {
         handlers.onConnect?.(gp.index, gp.id)
       }
@@ -201,7 +256,7 @@ export function watchGamepads(handlers: GamepadHandlers): () => void {
       for (const [b, command] of COMMAND_BUTTONS) {
         if (buttons[b] && !(prev?.buttons[b] ?? false)) handlers.onCommand(gp.index, command)
       }
-      last.set(gp.index, { input, buttons })
+      last.set(gp.index, { input, buttons, raw, rawSince })
     }
     for (const index of [...last.keys()]) {
       if (!seen.has(index)) {

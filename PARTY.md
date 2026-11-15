@@ -126,7 +126,9 @@ Wystarczy link do TV (`/tv`, na serwerze z kluczem `?k=…`). Na każdym urządz
   z klawiaturą, na telewizorze i telefonie „tylko TV”, bo strzałki pilota nie powinny dołączać
   gracza. Wybór zapamiętuje przeglądarka, także w `#/pc` — PC może być samym ekranem, a grają
   telefony.
-- **Pady PS / Xbox** działają zawsze: pierwszy przycisk dołącza gracza.
+- **Pady PS / Xbox** działają zawsze: pierwszy przycisk dołącza gracza. Pady 8BitDo działają
+  w obu trybach (X-input i D-input — w D-input krzyżak to oś nr 9). Puszczona gałka nie obraca
+  czołgu: sam obrót liczy się, gdy mały wychył trwa ponad 80 ms.
 - **Telefon** dostaje przycisk „Steruj tym telefonem”, który przełącza go w pad. Można też
   zeskanować QR z ekranu.
 
