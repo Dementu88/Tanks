@@ -3,7 +3,8 @@ import type { Application } from 'pixi.js'
 import qrcode from 'qrcode-generator'
 import audio from '../audio/AudioManager'
 import VolumeControl from './VolumeControl'
-import { TvXp } from './XpPanel'
+import { TvXp, XP_LABELS, xpBenefit } from './XpPanel'
+import { XP_TRAITS, xpCost } from '../engine/sessionXp'
 import {
   FIELD_BLOCK_SIZE,
   SCREEN_HEIGHT,
@@ -39,6 +40,7 @@ import { PromotionToast, RankCircle } from './RankBadge'
 import './ranks.css'
 import { SLOT_COLORS, useBodyClass } from './shared'
 import { rankProgress } from './ranks'
+import { exitAndroidApp, insideAndroidApp } from './androidPads'
 import './party.css'
 import './tvLobby.css'
 
@@ -92,6 +94,21 @@ export default function TvScreen({
     return () => window.clearInterval(id)
   }, [])
 
+  // aplikacja na TV box (offline i online): Wstecz na pilocie (Esc) w trakcie gry włącza pauzę —
+  // klawiatura tam nie gra
+  const boxPlaying =
+    (room?.box === true || insideAndroidApp()) && room?.playing === true && !room.paused
+  useEffect(() => {
+    if (!boxPlaying) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      sendParty({ t: 'pause' })
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [boxPlaying])
+
   // zakładka w TV pamięta pokój, więc po odświeżeniu telefony nie muszą skanować od nowa
   useEffect(() => {
     // klucz zostaje w pamięci przeglądarki, z paska adresu znika
@@ -112,8 +129,8 @@ export default function TvScreen({
           xp={room.xp?.config.enabled === true}
         />
         <TvXp room={room} />
-        {room.paused && <TvPauseMenu />}
-        <PromotionToast />
+        {room.paused && <TvPauseMenu room={room} />}
+        {!room.box && <PromotionToast />}
       </>
     )
   }
@@ -126,7 +143,7 @@ export default function TvScreen({
         onKeyboard={setKeyboardOn}
         mute={mute}
       />
-      <PromotionToast />
+      {!room?.box && <PromotionToast />}
     </>
   )
 }
@@ -160,6 +177,8 @@ function useKeyboardSetting(pc: boolean): [boolean, (on: boolean) => void] {
     }
     return pc || (!looksLikeTv() && !looksLikePhone())
   })
+  // TV box nie ma klawiatury — strzałki pilota nigdy nie dołączają gracza
+  if (insideAndroidApp()) return [false, () => {}]
   const set = (value: boolean) => {
     setOn(value)
     try {
@@ -280,34 +299,155 @@ function useFitScale(width: number, height: number, bottom = 0): number {
 }
 
 /** pauza na TV: graj dalej albo koniec gry (powrót do lobby) — myszką lub klawiszami */
-function TvPauseMenu() {
+/** pozycje menu pauzy; „Wyjdź z gry” tylko w aplikacji na TV box */
+function pauseOptions(xp: boolean, openXp: () => void) {
+  const options: { label: string; run: () => void }[] = [
+    { label: 'Graj dalej', run: () => sendParty({ t: 'pause' }) },
+  ]
+  if (xp) options.push({ label: 'Rozwój XP', run: openXp })
+  options.push({ label: 'Koniec gry', run: () => sendParty({ t: 'quit' }) })
+  if (exitAndroidApp != null) options.push({ label: 'Wyjdź z gry', run: exitAndroidApp })
+  return options
+}
+
+/**
+ * Menu pauzy: wybór krzyżakiem / gałką pada albo strzałkami pilota, zatwierdzenie A / ✕
+ * albo OK / Enter, B / ○ albo Esc (Wstecz na pilocie) — wstecz. „Rozwój XP” otwiera listę
+ * ulepszeń drużyny, kupowanych tak samo z pada.
+ */
+function TvPauseMenu({ room }: { room: PartyRoomState }) {
+  const box = room.box === true
+  const xp = room.xp?.config.enabled === true ? room.xp : null
+  const [view, setView] = useState<'menu' | 'xp'>('menu')
+  const [choice, setChoice] = useState(0)
+  const [trait, setTrait] = useState(0)
+  const options = pauseOptions(xp != null, () => setView('xp'))
+  const latest = useRef({ view, choice, trait, options, xp })
+  latest.current = { view, choice, trait, options, xp }
+
+  useEffect(() => {
+    const move = (delta: number) => {
+      const { view: v, options: o } = latest.current
+      if (v === 'xp') setTrait((t) => (t + delta + XP_TRAITS.length) % XP_TRAITS.length)
+      else setChoice((c) => (c + delta + o.length) % o.length)
+    }
+    const confirm = () => {
+      const { view: v, choice: c, trait: t, options: o, xp: state } = latest.current
+      if (v === 'menu') o[c]?.run()
+      else if (state != null) {
+        const name = XP_TRAITS[t]!
+        if (state.levels[name] < state.maxLevel && state.bank >= xpCost(state, name))
+          sendParty({ t: 'xp-buy', trait: name })
+      }
+    }
+    const back = () => {
+      if (latest.current.view === 'xp') setView('menu')
+      else sendParty({ t: 'pause' })
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat && (e.key === 'Enter' || e.key === ' ')) return
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') move(-1)
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') move(1)
+      else if (e.key === 'Enter' || e.key === ' ') confirm()
+      else if (e.key === 'Escape') back()
+      else return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    document.addEventListener('keydown', onKey, true)
+
+    // pady: zbocze krzyżaka / gałki zmienia wybór, zbocze A / ✕ zatwierdza, B / ○ wstecz;
+    // stan z chwili otwarcia menu to punkt wyjścia (START, który włączył pauzę, nic tu nie robi)
+    const held = new Map<number, { dir: number; ok: boolean; back: boolean }>()
+    let raf = 0
+    const tick = () => {
+      for (const gp of navigator.getGamepads?.() ?? []) {
+        if (gp == null) continue
+        const b = (i: number) => gp.buttons[i]?.pressed === true
+        const y = gp.axes[1] ?? 0
+        const x = gp.axes[0] ?? 0
+        const dir =
+          b(12) || b(14) || y < -0.6 || x < -0.6 ? -1 : b(13) || b(15) || y > 0.6 || x > 0.6 ? 1 : 0
+        const now = { dir, ok: b(0), back: b(1) }
+        const prev = held.get(gp.index)
+        if (prev != null) {
+          if (now.dir !== 0 && now.dir !== prev.dir) move(now.dir)
+          if (now.ok && !prev.ok) confirm()
+          if (now.back && !prev.back) back()
+        }
+        held.set(gp.index, now)
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => {
+      document.removeEventListener('keydown', onKey, true)
+      cancelAnimationFrame(raf)
+    }
+  }, [])
+
+  if (view === 'xp' && xp != null) {
+    return (
+      <div className="tv-pause" role="dialog" aria-label="Rozwój XP">
+        <p className="tv-pause-title">ROZWÓJ XP</p>
+        <p className="tv-pause-bank">{xp.bank} XP do wydania</p>
+        <div className="tv-pause-xp">
+          {XP_TRAITS.map((name, i) => {
+            const level = xp.levels[name]
+            const cost = xpCost(xp, name)
+            const max = level >= xp.maxLevel
+            return (
+              <button
+                key={name}
+                type="button"
+                className={`tv-toggle${i === trait ? ' on' : ''}`}
+                onMouseEnter={() => setTrait(i)}
+                onClick={() => {
+                  if (!max && xp.bank >= cost) sendParty({ t: 'xp-buy', trait: name })
+                }}
+              >
+                <span>
+                  {i === trait ? '> ' : ''}
+                  {XP_LABELS[name]}
+                </span>
+                <span>
+                  LV {level}/{xp.maxLevel} · {xpBenefit(xp, name, level)}
+                </span>
+                <span>{max ? 'MAKSIMUM' : `${cost} XP`}</span>
+              </button>
+            )
+          })}
+        </div>
+        <p className="tv-pause-keys">
+          Wybór: krzyżak · kup: A / OK · wstecz: B / Wstecz na pilocie
+        </p>
+      </div>
+    )
+  }
+
   return (
     <div className="tv-pause" role="dialog" aria-label="Pauza">
       <p className="tv-pause-title">PAUZA</p>
       <div className="tv-pause-buttons">
-        <button
-          type="button"
-          className="tv-toggle on"
-          onClick={(e) => {
-            sendParty({ t: 'pause' })
-            e.currentTarget.blur()
-          }}
-        >
-          Graj dalej
-        </button>
-        <button
-          type="button"
-          className="tv-toggle"
-          onClick={(e) => {
-            sendParty({ t: 'quit' })
-            e.currentTarget.blur()
-          }}
-        >
-          Koniec gry
-        </button>
+        {options.map((o, i) => (
+          <button
+            key={o.label}
+            type="button"
+            className={`tv-toggle${i === choice ? ' on' : ''}`}
+            onMouseEnter={() => setChoice(i)}
+            onClick={(e) => {
+              o.run()
+              e.currentTarget.blur()
+            }}
+          >
+            {i === choice ? `> ${o.label} <` : o.label}
+          </button>
+        ))}
       </div>
       <p className="tv-pause-keys">
-        Graj dalej: Esc / P / Enter / Options · Koniec gry (lobby): Q / L1
+        {box || insideAndroidApp()
+          ? 'Wybór: krzyżak · zatwierdź: A / OK na pilocie · START, B albo Wstecz — graj dalej'
+          : 'Wybór: strzałki / krzyżak · zatwierdź: Enter / ✕ · Esc / P / Options — graj dalej · Q / L1 — koniec gry'}
       </p>
     </div>
   )
@@ -583,6 +723,8 @@ function TvPlayerRow({
   const hex = (color != null ? TANK_HEX[color] : null) ?? SLOT_COLORS[slot]
   const device = local != null ? local.label.toLowerCase() : 'telefon'
   const canStep = local != null && local.slot != null
+  // TV box: bez awatarów i osobistych poziomów
+  const box = room.box === true
   return (
     <div className={`tt-gracz${on ? '' : ' tt-wolny'}`} style={{ ['--kolor' as string]: hex }}>
       <div className="tt-kolor">
@@ -598,14 +740,14 @@ function TvPlayerRow({
           <ArrowSpace />
         )}
       </div>
-      {profile != null ? (
+      {box ? null : profile != null ? (
         <ProfileLogo id={profile.logo} size={avatar} />
       ) : (
         <span className="tt-kolko tt-pusty" style={{ width: avatar, height: avatar }}>
           <GuestGlyph />
         </span>
       )}
-      {profile != null ? (
+      {box ? null : profile != null ? (
         <RankCircle xp={profile.xp} size={avatar} />
       ) : (
         <span className="tt-kolko" style={{ width: avatar, height: avatar }} />
@@ -615,6 +757,8 @@ function TvPlayerRow({
         <span className="tt-szczegoly">
           {!on ? (
             'wolne miejsce'
+          ) : box ? (
+            device
           ) : profile != null ? (
             <>
               <b>{rankProgress(profile.xp).rank.nazwa}</b> · {device}
@@ -798,7 +942,7 @@ function TvLobby({
                 />
               </Option>
             )}
-            {room.profile != null && (
+            {room.profile != null && !room.box && (
               <Option
                 name="Drużyna"
                 note={
@@ -832,81 +976,112 @@ function TvLobby({
                 />
               </Option>
             )}
-            <Option
-              name="Sterowanie"
-              note={
-                <>
-                  pady PS / Xbox działają zawsze
-                  {looksLikePhone() && (
-                    <button
-                      type="button"
-                      className="tt-btn tt-maly-btn on"
-                      onClick={() => push(`/pad/${room.code}`)}
-                    >
-                      Steruj tym telefonem
-                    </button>
-                  )}
-                </>
-              }
-            >
-              <div className="tt-segment">
-                <button
-                  type="button"
-                  className={`tt-btn${keyboardOn ? '' : ' on'}`}
-                  onClick={(e) => {
-                    onKeyboard(false)
-                    e.currentTarget.blur()
-                  }}
-                >
-                  Tylko TV
-                </button>
-                <button
-                  type="button"
-                  className={`tt-btn${keyboardOn ? ' on' : ''}`}
-                  onClick={(e) => {
-                    onKeyboard(true)
-                    // Enter / spacja mają dalej sterować grą, a nie przełączać przycisk
-                    e.currentTarget.blur()
-                  }}
-                >
-                  TV + klawiatura
-                </button>
-              </div>
-            </Option>
+            {!room.box && (
+              <Option
+                name="Sterowanie"
+                note={
+                  <>
+                    pady PS / Xbox działają zawsze
+                    {looksLikePhone() && (
+                      <button
+                        type="button"
+                        className="tt-btn tt-maly-btn on"
+                        onClick={() => push(`/pad/${room.code}`)}
+                      >
+                        Steruj tym telefonem
+                      </button>
+                    )}
+                  </>
+                }
+              >
+                <div className="tt-segment">
+                  <button
+                    type="button"
+                    className={`tt-btn${keyboardOn ? '' : ' on'}`}
+                    onClick={(e) => {
+                      onKeyboard(false)
+                      e.currentTarget.blur()
+                    }}
+                  >
+                    Tylko TV
+                  </button>
+                  <button
+                    type="button"
+                    className={`tt-btn${keyboardOn ? ' on' : ''}`}
+                    onClick={(e) => {
+                      onKeyboard(true)
+                      // Enter / spacja mają dalej sterować grą, a nie przełączać przycisk
+                      e.currentTarget.blur()
+                    }}
+                  >
+                    TV + klawiatura
+                  </button>
+                </div>
+              </Option>
+            )}
             <Option name="Głośność">
               <VolumeControl muted={mute} />
             </Option>
           </section>
 
-          <section className="tt-panel tt-xp">
-            <TvXp room={room} />
-          </section>
+          {!room.box && (
+            <section className="tt-panel tt-xp">
+              <TvXp room={room} />
+            </section>
+          )}
         </main>
 
         {/* ===== stopka: sterowanie ===== */}
-        <footer className="tt-stopka">
-          <span>
-            Dołącz: <Key k="dowolny przycisk" /> / <Key k="strzałka" /> / kod QR
-          </span>
-          <span>
-            Start: <Key k="Options" /> <Key k="Enter" />
-          </span>
-          <span>
-            Plansza: <Key k="L1" /> <Key k="△" /> / <Key k="Q" /> <Key k="E" />
-          </span>
-          <span>
-            Poziom: <Key k="L2" /> <Key k="Share" /> / <Key k="Z" /> <Key k="X" />
-          </span>
-          <span>
-            Kolor: <Key k="↑" /> <Key k="↓" />
-          </span>
-          <span>
-            Profil: <Key k="←" /> <Key k="→" />
-          </span>
-          <span>
-            Pauza: <Key k="Esc" /> <Key k="P" /> · koniec gry w pauzie: <Key k="Q" /> <Key k="L1" />
-          </span>
-        </footer>
+        {room.box ? (
+          <footer className="tt-stopka">
+            <span>
+              Dołącz: <Key k="dowolny przycisk pada" /> / kod QR
+            </span>
+            <span>
+              Start: <Key k="START" />
+            </span>
+            <span>
+              Plansza: <Key k="L1" /> <Key k="Y" />
+            </span>
+            <span>
+              Poziom: <Key k="L2" /> <Key k="SELECT" />
+            </span>
+            <span>
+              Kolor: krzyżak <Key k="↑" /> <Key k="↓" />
+            </span>
+            <span>
+              Imię: krzyżak <Key k="←" /> <Key k="→" />
+            </span>
+            <span>
+              Pauza: <Key k="START" /> · pilot <Key k="Wstecz" />
+            </span>
+          </footer>
+        ) : (
+          <footer className="tt-stopka">
+            <span>
+              Dołącz: <Key k="dowolny przycisk" /> / <Key k="strzałka" /> / kod QR
+            </span>
+            <span>
+              Start: <Key k="Options" /> <Key k="Enter" />
+            </span>
+            <span>
+              Plansza: <Key k="L1" /> <Key k="△" /> / <Key k="Q" /> <Key k="E" />
+            </span>
+            <span>
+              Poziom: <Key k="L2" /> <Key k="Share" /> / <Key k="Z" /> <Key k="X" />
+            </span>
+            <span>
+              Kolor: <Key k="↑" /> <Key k="↓" />
+            </span>
+            <span>
+              Profil: <Key k="←" /> <Key k="→" />
+            </span>
+            <span>
+              Pauza: <Key k="Esc" /> <Key k="P" /> · koniec gry w pauzie: <Key k="Q" />{' '}
+              <Key k="L1" />
+            </span>
+          </footer>
+        )}
         {audioLocked && (
           <p className="tt-uwaga tt-dzwiek">Naciśnij OK na pilocie, aby włączyć dźwięk</p>
         )}

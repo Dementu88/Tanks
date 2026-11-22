@@ -12,7 +12,7 @@ import { sendParty } from './client'
 import type { PartyRoomState } from './protocol'
 import './xp.css'
 
-const LABELS: Record<XpTrait, string> = {
+export const XP_LABELS: Record<XpTrait, string> = {
   speed: 'Szybkość',
   fire: 'Szybki ogień',
   armor: 'Wytrzymałość',
@@ -29,7 +29,7 @@ const SHORT: Record<XpTrait, string> = {
   shield: 'Tarcza',
 }
 
-function benefit(state: XpState, trait: XpTrait, level: number): string {
+export function xpBenefit(state: XpState, trait: XpTrait, level: number): string {
   const c = state.config
   switch (trait) {
     case 'armor':
@@ -132,22 +132,22 @@ export default function XpPanel({ room }: { room: PartyRoomState }) {
               return (
                 <div className={`xp-trait xp-${trait}`} key={trait}>
                   <div>
-                    <strong>{LABELS[trait]}</strong>
+                    <strong>{XP_LABELS[trait]}</strong>
                     <span>
-                      LV {level}/{xp.maxLevel} · {benefit(xp, trait, level)}
+                      LV {level}/{xp.maxLevel} · {xpBenefit(xp, trait, level)}
                     </span>
                   </div>
-                  <LevelBar level={level} label={LABELS[trait]} max={xp.maxLevel} />
+                  <LevelBar level={level} label={XP_LABELS[trait]} max={xp.maxLevel} />
                   <button
                     type="button"
                     disabled={level >= xp.maxLevel || xp.bank < cost}
-                    aria-label={`Rozwiń ${LABELS[trait]} za ${cost} XP`}
+                    aria-label={`Rozwiń ${XP_LABELS[trait]} za ${cost} XP`}
                     onClick={() => sendParty({ t: 'xp-buy', trait })}
                   >
                     {level >= xp.maxLevel ? 'MAKSIMUM' : `${cost} XP`}
                   </button>
                   {level < xp.maxLevel && (
-                    <small>Następny poziom: {benefit(xp, trait, level + 1)}</small>
+                    <small>Następny poziom: {xpBenefit(xp, trait, level + 1)}</small>
                   )}
                 </div>
               )
@@ -161,7 +161,7 @@ export default function XpPanel({ room }: { room: PartyRoomState }) {
               {XP_TRAITS.map((trait) => (
                 <Setting
                   key={trait}
-                  label={`${LABELS[trait]} — koszt LV1`}
+                  label={`${XP_LABELS[trait]} — koszt LV1`}
                   value={c.costs[trait]}
                   min={XP_COST_MIN}
                   max={XP_COST_MAX}
@@ -242,7 +242,7 @@ export function TvXp({ room }: { room: PartyRoomState }) {
             {XP_TRAITS.map((trait) => (
               <span className={`xp-hud-trait xp-${trait}`} key={trait}>
                 {SHORT[trait]}{' '}
-                <LevelBar level={xp.levels[trait]} label={LABELS[trait]} max={xp.maxLevel} />
+                <LevelBar level={xp.levels[trait]} label={XP_LABELS[trait]} max={xp.maxLevel} />
               </span>
             ))}
           </>

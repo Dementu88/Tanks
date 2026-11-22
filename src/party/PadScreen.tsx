@@ -317,7 +317,7 @@ export default function PadScreen({
         </div>
       </div>
       {menu && host && <HostMenu room={room} onClose={closeMenu} />}
-      <PromotionToast />
+      {!room.box && <PromotionToast />}
     </div>
   )
 }
@@ -756,7 +756,7 @@ function HostMenu({ room, onClose }: { room: PartyRoomState; onClose: (resume: b
     <div className="pad-menu" onClick={() => onClose(true)}>
       <div className="pad-menu-panel" onClick={(e) => e.stopPropagation()}>
         <div className="pad-menu-title">MENU</div>
-        {!playing && room.profile != null && (
+        {!playing && room.profile != null && !room.box && (
           <>
             <MenuStepper
               label="DRUŻYNA"

@@ -36,7 +36,9 @@ export interface ProfileStore {
 }
 
 const EMPTY_RECORD: ProfileRecord = { classic: 0, random: 0, wide: 0 }
-export const NAME_PATTERN = /^[\p{L}\p{N} _-]{1,24}$/u
+// bez \p{L}: Node na Androidzie (nodejs-mobile) nie ma pełnego ICU i nie zna klas Unicode;
+// łacinka z polskimi znakami (Latin-1 + Latin Extended-A)
+export const NAME_PATTERN = /^[0-9A-Za-zÀ-ÖØ-öø-ÿĀ-ž _-]{1,24}$/
 
 /** nazwy z config/profile.json (wbudowane przy budowaniu); pierwsza jest domyślna */
 export function configuredProfiles(): string[] {

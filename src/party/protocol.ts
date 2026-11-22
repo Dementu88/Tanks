@@ -44,6 +44,11 @@ export interface PartyRoomState {
   stageCount: number
   playing: boolean
   paused: boolean
+  /**
+   * gra na TV boxie (aplikacja na Androida): jedna drużyna, bez osobistych poziomów i awatarów,
+   * postęp tylko do zamknięcia gry
+   */
+  box?: boolean
   /** który slot zajmuje czołg w trwającej grze; null = slot nie gra */
   playerOfSlot: (number | null)[]
   lastResult: LanResult | null

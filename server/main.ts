@@ -142,16 +142,21 @@ try {
 const DATA_DIR =
   process.env.PARTY_DATA_DIR?.trim() || fileURLToPath(new URL('../data/', import.meta.url))
 const PROFILE_FILE = join(DATA_DIR, 'profile-postep.json')
-const profiles = new Profiles(undefined, fileStore(PROFILE_FILE))
-const players = new PlayerBook(
-  undefined,
-  playersFileStore(join(DATA_DIR, 'gracze-statystyki.json')),
-)
+/**
+ * TV box (aplikacja na Androida): XP, bonusy i rekord plansz tylko do zamknięcia gry —
+ * każde uruchomienie zaczyna od zera, więc nic nie zapisujemy
+ */
+const box = process.env.PARTY_BOX === '1'
+const profiles = box ? new Profiles() : new Profiles(undefined, fileStore(PROFILE_FILE))
+const players = box
+  ? new PlayerBook()
+  : new PlayerBook(undefined, playersFileStore(join(DATA_DIR, 'gracze-statystyki.json')))
 
 const party = createPartyServer({
   key,
   profiles,
   players,
+  box,
   dev: devMode ? { saveStats: saveStatsFile, loadStats: loadStatsFile } : undefined,
   // na razie tylko dziennik (journalctl); profile i osiągnięcia podepną się w tym miejscu
   onGameEvent: (event) => {
@@ -185,7 +190,24 @@ function lanAddresses(): string[] {
           : ip.startsWith('172.')
             ? 2
             : 3
-  return Object.entries(networkInterfaces())
+  // aplikacja na Androida: system nie daje procesowi listy kart sieciowych (Android 11+),
+  // więc aplikacja zapisuje bieżący adres do pliku
+  const fromApp = process.env.PARTY_LAN_IP_FILE
+  if (fromApp) {
+    try {
+      const ip = readFileSync(fromApp, 'utf8').trim()
+      if (ip) return [ip]
+    } catch {
+      // jeszcze nie zapisany — próbujemy jak na komputerze
+    }
+  }
+  let cards: ReturnType<typeof networkInterfaces>
+  try {
+    cards = networkInterfaces()
+  } catch {
+    return []
+  }
+  return Object.entries(cards)
     .flatMap(([name, list]) => (list ?? []).map((i) => ({ name, ...i })))
     .filter((i) => i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.'))
     .sort((a, b) => rank(a.name, a.address) - rank(b.name, b.address))
@@ -221,7 +243,9 @@ server.on('close', () => lab?.close())
 // najpierw wczytujemy postęp profili, potem przyjmujemy graczy
 void Promise.all([profiles.ready, players.ready]).then(() =>
   server.listen(port, '::', () => {
-    console.log(`[profile] ${profiles.names.join(', ')} · postęp: ${PROFILE_FILE}`)
+    console.log(
+      `[profile] ${profiles.names.join(', ')} · postęp: ${box ? 'tylko do zamknięcia gry' : PROFILE_FILE}`,
+    )
     const link = `http://localhost:${port}/#/tv${key == null ? '' : '?k=<PARTY_KEY>'}`
     console.log(`Battle City party: ${link}  (telefony skanują kod QR z TV)`)
     if (key == null) console.warn('UWAGA: brak PARTY_KEY — gra otwarta dla każdego, kto zna adres')

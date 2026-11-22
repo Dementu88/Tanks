@@ -157,10 +157,11 @@ function nextDifficulty(current: number, delta: number): number {
 }
 
 /** wybór planszy w lobby: -1 = losowa, potem 1…35 (w kółko) */
-function nextStage(current: number, delta: number): number {
+function nextStage(current: number, delta: number, wide = true): number {
   // -2 losowe szerokie, -1 losowe, 0…34 plansze oryginału (w kółko)
-  const n = stages.length + 2
-  return ((((current + 2 + Math.sign(delta)) % n) + n) % n) - 2
+  const first = wide ? WIDE_STAGE : -1
+  const n = stages.length - first
+  return ((((current - first + Math.sign(delta)) % n) + n) % n) + first
 }
 
 function stageLabel(index: number): string {
@@ -193,6 +194,8 @@ export interface PartyServerOptions {
   profiles?: Profiles
   /** profile graczy ze statystykami; brak = gracze z configu, tylko w pamięci */
   players?: PlayerBook
+  /** TV box: bez losowej szerokiej planszy, uproszczone lobby (PartyRoomState.box) */
+  box?: boolean
 }
 
 const digest = (text: string) => createHash('sha256').update(text).digest()
@@ -208,6 +211,7 @@ export function createPartyServer({
   dev,
   profiles = new Profiles(),
   players: book = new PlayerBook(),
+  box = false,
 }: PartyServerOptions = {}) {
   const wss = new WebSocketServer({
     noServer: true,
@@ -293,6 +297,7 @@ export function createPartyServer({
     stageCount: stages.length,
     playing: room.game != null,
     paused: room.paused,
+    box: box || undefined,
     playerOfSlot: room.game?.playerOfSlot ?? room.pads.map(() => null),
     lastResult: room.lastResult,
     difficulty: room.difficulty,
@@ -701,7 +706,7 @@ export function createPartyServer({
       case 'stage': {
         const current =
           room.game != null && !room.game.random ? room.game.session.stageIndex : room.stageIndex
-        room.stageIndex = nextStage(current, Number(action.delta))
+        room.stageIndex = nextStage(current, Number(action.delta), !box)
         if (room.game != null) {
           room.game = null
           startGame(room)
@@ -810,6 +815,8 @@ export function createPartyServer({
     if (room == null) return
     const pad = room.pads.find((p) => p?.ws === ws)
     if (msg.t === 'profile' || msg.t === 'from-record') {
+      // TV box: jedna drużyna na sztywno
+      if (box) return
       // profil wybiera wspólny ekran albo pierwszy gracz, tylko w lobby
       const manager =
         room.tvs.has(ws) || (pad != null && room.pads.indexOf(pad) === difficultyChooser(room))
@@ -849,7 +856,7 @@ export function createPartyServer({
       return
     }
     if (room.tvs.has(ws) && room.game == null && (msg.t === 'stage' || msg.t === 'difficulty')) {
-      if (msg.t === 'stage') room.stageIndex = nextStage(room.stageIndex, Number(msg.delta))
+      if (msg.t === 'stage') room.stageIndex = nextStage(room.stageIndex, Number(msg.delta), !box)
       else room.difficulty = nextDifficulty(room.difficulty, Number(msg.delta))
       broadcastRoom(room)
       return

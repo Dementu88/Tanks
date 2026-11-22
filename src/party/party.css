@@ -1172,6 +1172,28 @@ body.party-pad {
   display: flex;
   gap: 2vh;
 }
+/* rozwój XP w menu pauzy: lista ulepszeń do wyboru padem */
+.tv-pause-xp {
+  display: flex;
+  flex-direction: column;
+  gap: 1vh;
+  min-width: 60vh;
+}
+.tv-pause-bank {
+  margin: 0;
+  font-size: 2.6vh;
+  color: var(--hud-accent);
+}
+body.party .tv-pause-xp .tv-toggle {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1.4fr 1.6fr 0.8fr;
+  gap: 2vh;
+  text-align: left;
+}
+body.party .tv-pause-xp .tv-toggle span:last-child {
+  text-align: right;
+}
 .tv-pause-keys {
   margin: 0;
   color: #999;

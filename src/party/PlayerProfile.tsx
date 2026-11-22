@@ -100,7 +100,7 @@ export function PlayerPicker({ room, slot }: { room: PartyRoomState; slot: numbe
         <Chevron left />
       </button>
       <div className="hud-btn pad-player-name">
-        {me != null && (
+        {me != null && !room.box && (
           <>
             <button
               type="button"
@@ -124,7 +124,7 @@ export function PlayerPicker({ room, slot }: { room: PartyRoomState; slot: numbe
         )}
         <span className="pad-player-label">
           {me?.name.toUpperCase() ?? 'GOŚĆ'}
-          {me != null && <small>{rankProgress(me.xp).rank.nazwa}</small>}
+          {me != null && !room.box && <small>{rankProgress(me.xp).rank.nazwa}</small>}
         </span>
       </div>
       <button
