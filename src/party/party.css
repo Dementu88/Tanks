@@ -1172,6 +1172,10 @@ body.party-pad {
   display: flex;
   gap: 2vh;
 }
+/* napisy w jednej linii: zaznaczenie „> … <” nie łamie przycisku */
+.tv-pause-buttons .tv-toggle {
+  white-space: nowrap;
+}
 /* rozwój XP w menu pauzy: lista ulepszeń do wyboru padem */
 .tv-pause-xp {
   display: flex;
