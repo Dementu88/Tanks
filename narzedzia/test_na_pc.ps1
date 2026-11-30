@@ -80,7 +80,7 @@ if ($BezOtwierania) {
 } elseif ($przegladarka) {
     $profil = Join-Path $env:LOCALAPPDATA 'TankiTankers\okno-gry'
     Start-Process -FilePath $przegladarka -ArgumentList @(
-        "--app=$adres", "--user-data-dir=`"$profil`"", '--window-size=1600,900',
+        "--app=$adres", "--user-data-dir=`"$profil`"", '--start-maximized',
         '--autoplay-policy=no-user-gesture-required', '--no-first-run', '--no-default-browser-check')
 } else {
     if ($Okno) { Write-Host 'Nie ma Chrome ani Edge - otwieram w zwyklej przegladarce.' -ForegroundColor Yellow }
