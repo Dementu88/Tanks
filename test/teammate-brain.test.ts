@@ -37,6 +37,7 @@ function makeContext(tanks: Tank[], overrides: Record<string, string> = {}): AIC
     stageNumber: 1,
     players: tanks.filter((t) => t.side === 'player'),
     pilots: tanks.filter((t) => t.side === 'player').map(() => 'autopilot'),
+    spawns: [],
   }
 }
 

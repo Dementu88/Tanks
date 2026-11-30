@@ -23,6 +23,8 @@ export interface AIContext {
   players: (Tank | null)[]
   /** 按玩家下标，谁在驾驶 */
   pilots: Pilot[]
+  /** miejsca startu graczy (po indeksie gracza) */
+  spawns: { x: number; y: number }[]
 }
 
 /** 驾驶者在某个 tick 的操作，快照里记下来便于调试 */

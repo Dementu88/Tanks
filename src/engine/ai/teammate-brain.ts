@@ -114,6 +114,9 @@ function gapTo(tank: Tank, bullet: Bullet): number {
     : tank[axis] - (bullet[axis] + BULLET_SIZE)
 }
 
+/** warianty do pomiaru na arenie (test/mate-arena.test.ts) */
+export const TEAM_TRY = { spawnSide: false, defendWithPlayers: false }
+
 function sidePenalty(pos: Point, side: number): number {
   const center = pos.x + BLOCK_SIZE / 2 - FIELD_WIDTH / 2
   return side !== 0 && Math.sign(center) === -side ? SIDE_PENALTY : 0
@@ -408,7 +411,9 @@ export default class TeammateBrain implements TankController {
     let goals = [
       ...this.shootingGoals(tank, ctx, start, dig, side),
       ...this.powerUpGoals(tank, ctx, dig),
-      ...(side === 0 && this.skill.guardEagle ? this.defenseGoals(ctx, dig, start) : []),
+      ...((side === 0 || TEAM_TRY.defendWithPlayers) && this.skill.guardEagle
+        ? this.defenseGoals(ctx, dig, start)
+        : []),
     ].filter(open)
     if (goals.length === 0) {
       goals = this.guardGoals(ctx, dig, side).filter(open)
@@ -529,6 +534,12 @@ export default class TeammateBrain implements TankController {
     if (ctx.players.filter((p) => p != null).length < 2) {
       return 0
     }
-    return ctx.players.indexOf(tank) === 0 ? -1 : 1
+    const index = ctx.players.indexOf(tank)
+    const spawn = ctx.spawns[index]
+    const eagle = ctx.map.eagle
+    if (TEAM_TRY.spawnSide && spawn != null && eagle != null) {
+      return spawn.x < eagle.x ? -1 : 1
+    }
+    return index === 0 ? -1 : 1
   }
 }

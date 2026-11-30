@@ -531,6 +531,7 @@ export default class BattleScene {
       stageNumber: this.stageNumber,
       players: this.players.map((slot) => slot.tank),
       pilots: this.players.map((slot) => slot.state.pilot),
+      spawns: this.players.map((slot) => slot.state.spawnPos),
     }
   }
 

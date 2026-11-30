@@ -1,15 +1,15 @@
 import { describe, it } from 'vitest'
 import { PILOT_MAX_LEVEL, pilotSkill } from '../src/engine/ai/pilot-skill'
-import TeammateBrain from '../src/engine/ai/teammate-brain'
+import TeammateBrain, { TEAM_TRY } from '../src/engine/ai/teammate-brain'
 import BattleScene from '../src/engine/BattleScene'
 import { STEP_MS } from '../src/engine/Game'
-import GameSession from '../src/engine/GameSession'
+import GameSession, { type PlayerConfig } from '../src/engine/GameSession'
+import { PLAYER_COLORS, playerSpawns } from '../src/engine/constants'
 import { resetBulletIds } from '../src/engine/entities/Bullet'
 import { resetTankIds } from '../src/engine/entities/Tank'
 import { seededRandom } from '../src/engine/random'
 import InputManager from '../src/input/InputManager'
 import { stages } from '../src/stages'
-import { P1, P2 } from './helpers'
 
 const TIME_LIMIT = 600_000
 const SEEDS = Number(process.env.ARENA_SEEDS ?? 3)
@@ -17,6 +17,9 @@ const STAGES = Number(process.env.PILOT_STAGES ?? 8)
 const SEED_FROM = Number(process.env.ARENA_SEED_FROM ?? 1)
 /** poziom pilota, który udaje człowieka (2 = słabszy gracz, 4 = dobry) */
 const HUMAN = Number(process.env.MATE_HUMAN ?? 3)
+/** miejsca „ludzi” 0–3, np. MATE_SEATS="1,2"; towarzysz bierze pierwsze wolne, jak na serwerze */
+const SEATS = (process.env.MATE_SEATS ?? '0').split(',').map(Number)
+Object.assign(TEAM_TRY, JSON.parse(process.env.MATE_TRY ?? '{}'))
 /** MATE_LEVELS="0,1,5"; 0 = gra bez towarzysza (punkt odniesienia) */
 const LEVELS = (process.env.MATE_LEVELS ?? '0,1,2,3,4,5').split(',').map(Number)
 for (const [level, patch] of Object.entries(JSON.parse(process.env.PILOT_TRY ?? '{}'))) {
@@ -31,7 +34,7 @@ const proto = BattleScene.prototype as unknown as { aiContext: () => { pilots: s
 const realContext = proto.aiContext
 proto.aiContext = function (this: unknown) {
   const ctx = realContext.call(this)
-  return { ...ctx, pilots: ctx.pilots.map((p, i) => (i === 0 ? 'human' : p)) }
+  return { ...ctx, pilots: ctx.pilots.map((p, i) => (i < SEATS.length ? 'human' : p)) }
 }
 
 /**
@@ -81,8 +84,27 @@ function play(stageIndex: number, mateLevel: number, seed: number): Tally {
     blockedMs: 0,
     distance: 0,
   }
-  const players = [{ ...P1, id: 'human', npc: true, pilotLevel: DOUBLE + HUMAN }]
-  if (mateLevel > 0) players.push({ ...P2, id: 'mate', npc: true, pilotLevel: mateLevel })
+  const seat = (slot: number): PlayerConfig => ({
+    control: {
+      up: `A${slot}U`,
+      down: `A${slot}D`,
+      left: `A${slot}L`,
+      right: `A${slot}R`,
+      fire: `A${slot}F`,
+    },
+    color: PLAYER_COLORS[slot],
+    spawnPos: playerSpawns()[slot],
+  })
+  const players: PlayerConfig[] = SEATS.map((slot) => ({
+    ...seat(slot),
+    id: `human-${slot}`,
+    npc: true,
+    pilotLevel: DOUBLE + HUMAN,
+  }))
+  const free = [0, 1, 2, 3].find((slot) => !SEATS.includes(slot))
+  if (mateLevel > 0 && free != null) {
+    players.push({ ...seat(free), color: 'black', id: 'mate', npc: true, pilotLevel: mateLevel })
+  }
   const session = new GameSession(
     [stages[stageIndex]],
     0,
@@ -93,7 +115,7 @@ function play(stageIndex: number, mateLevel: number, seed: number): Tally {
       random: seededRandom(seed),
       events: {
         emit: (e) => {
-          const human = 'playerId' in e && e.playerId === 'human'
+          const human = 'playerId' in e && e.playerId !== 'mate'
           if (e.type === 'player_died') human ? (t.humanDeaths += 1) : (t.mateDeaths += 1)
           if (e.type === 'bot_killed') human ? (t.humanKills += 1) : (t.mateKills += 1)
           if (e.type === 'powerup_picked') human ? (t.humanPowerUps += 1) : (t.matePowerUps += 1)
@@ -111,8 +133,11 @@ function play(stageIndex: number, mateLevel: number, seed: number): Tally {
     session.step(STEP_MS, input)
     elapsed += STEP_MS
     const tanks = session.scene?.tanks ?? []
-    const human = tanks.find((k) => k.side === 'player' && k.alive && k.color === P1.color)
-    const mate = tanks.find((k) => k.side === 'player' && k.alive && k.color === P2.color)
+    // odległość i blokowanie: względem pierwszego „człowieka”
+    const human = tanks.find(
+      (k) => k.side === 'player' && k.alive && k.color === PLAYER_COLORS[SEATS[0]],
+    )
+    const mate = tanks.find((k) => k.side === 'player' && k.alive && k.color === 'black')
     if (human != null && mate != null && session.scene?.status === 'playing') {
       distSum += (Math.abs(human.x - mate.x) + Math.abs(human.y - mate.y)) / 16
       distN += 1
@@ -155,7 +180,9 @@ function inFront(a: Box, b: Box): boolean {
  */
 describe.runIf(process.env.MATE_ARENA)('towarzysz z graczem', () => {
   it('pomocnik czy ciężar', async () => {
-    const rows: string[] = [`człowiek = pilot LV${HUMAN}, ${STAGES} plansz × ${SEEDS} ziaren`]
+    const rows: string[] = [
+      `ludzie na miejscach ${SEATS.join(',')} = pilot LV${HUMAN}, ${STAGES} plansz × ${SEEDS} ziaren, ${JSON.stringify(TEAM_TRY)}`,
+    ]
     for (const level of LEVELS) {
       if (level < 0 || level > PILOT_MAX_LEVEL) continue
       const sum: Record<string, number> = {}
