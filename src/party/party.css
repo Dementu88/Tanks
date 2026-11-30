@@ -1181,7 +1181,7 @@ body.party-pad {
   display: flex;
   flex-direction: column;
   gap: 1vh;
-  min-width: 60vh;
+  min-width: 78vh;
 }
 .tv-pause-bank {
   margin: 0;
@@ -1197,6 +1197,10 @@ body.party .tv-pause-xp .tv-toggle {
 }
 body.party .tv-pause-xp .tv-toggle span:last-child {
   text-align: right;
+}
+/* zaznaczenie „> ” nie łamie wiersza ulepszenia na dwie linie */
+.tv-pause-xp .tv-toggle span {
+  white-space: nowrap;
 }
 .tv-pause-keys {
   margin: 0;

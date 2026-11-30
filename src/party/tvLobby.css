@@ -457,3 +457,29 @@ body.party .tt .xp-lobby-button > button::before {
 .tt-maly {
   color: var(--tt-tekst-2);
 }
+
+/* ===== menu ustawień padem: kursor na wierszu ===== */
+.tt-ustawienia.aktywny {
+  border-color: var(--tt-zielen);
+  box-shadow: inset 0 0 2.4vh rgba(125, 255, 58, 0.12);
+}
+.tt-opcja.wybrana {
+  background: var(--tt-panel-jasny);
+  outline: 2px solid var(--tt-zielen);
+  outline-offset: 0.5vh;
+}
+.tt-opcja.wybrana .tt-opcja-nazwa {
+  color: var(--tt-zolty);
+}
+.tt-opcja.wybrana .tt-opcja-nazwa::before {
+  content: '> ';
+}
+.tt-maly-btn.wybrana {
+  outline: 2px solid var(--tt-zolty);
+  outline-offset: 0.3vh;
+}
+/* podpowiedź nie rozpycha kolumny ustawień: szerokość wyznaczają wiersze */
+.tt-ustawienia .tt-wskazowka {
+  width: 0;
+  min-width: 100%;
+}

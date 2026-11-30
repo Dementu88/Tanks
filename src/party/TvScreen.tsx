@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Application } from 'pixi.js'
 import qrcode from 'qrcode-generator'
-import audio from '../audio/AudioManager'
+import audio, { VOLUME_LEVELS, type VolumeLevel } from '../audio/AudioManager'
 import VolumeControl from './VolumeControl'
 import { TvXp, XP_LABELS, xpBenefit } from './XpPanel'
-import { XP_TRAITS, xpCost } from '../engine/sessionXp'
+import { XP_TRAITS, xpCost, type XpState } from '../engine/sessionXp'
 import {
   FIELD_BLOCK_SIZE,
   SCREEN_HEIGHT,
@@ -31,7 +31,9 @@ import {
   sendParty,
   usePartyStore,
 } from './client'
-import { attachKeyboard, watchGamepads } from './controls'
+import { attachKeyboard, watchGamepads, type PadCommand, type PadInput } from './controls'
+import { createMenuGuard, menuActive, type MenuSource } from './menuInput'
+import { menuHint, useMenuInput, useMenuList, type MenuItem } from './useMenu'
 import { LocalPad, type LocalPadState } from './localPad'
 import { WIDE_STAGE, type PartyRoomState } from './protocol'
 import { hasRecordStart, recordStage } from './profileView'
@@ -258,22 +260,40 @@ function useLocalPlayers(code: string | null, keyboard: boolean): LocalPlayer[] 
       })
     }
 
+    // otwarte menu (pauza, ustawienia) zabiera sterowanie: krzyżak rusza kursorem, nie czołgiem
+    // ani profilem; z poleceń zostaje START (start gry / pauza), reszta to skróty lobby
+    const guards = new Map<string, ReturnType<typeof createMenuGuard>>()
+    const guarded = (key: string, input: PadInput): PadInput => {
+      let guard = guards.get(key)
+      if (guard == null) guards.set(key, (guard = createMenuGuard()))
+      return guard(input)
+    }
+    const allowed = (command: PadCommand) =>
+      !menuActive() || command === 'start' || command === 'pause'
     const detachKeys = keyboard
       ? attachKeyboard(
           window,
-          (input) => {
+          (raw) => {
+            const input = guarded('kb', raw)
             // klawiatura dołącza dopiero, gdy ktoś nią steruje
             if (input.direction != null || input.fire) ensure('kb', 'Klawiatura').setInput(input)
             else pads.get('kb')?.setInput(input)
           },
-          (command) => ensure('kb', 'Klawiatura').command(command),
+          (command) => {
+            if (allowed(command)) ensure('kb', 'Klawiatura').command(command)
+          },
         )
       : () => {}
     const stopPads = watchGamepads({
       onConnect: (index, name) => ensure('pad' + index, padLabel(name)),
-      onDisconnect: (index) => remove('pad' + index),
-      onInput: (index, input) => pads.get('pad' + index)?.setInput(input),
-      onCommand: (index, command) => pads.get('pad' + index)?.command(command),
+      onDisconnect: (index) => {
+        guards.delete('pad' + index)
+        remove('pad' + index)
+      },
+      onInput: (index, input) => pads.get('pad' + index)?.setInput(guarded('pad' + index, input)),
+      onCommand: (index, command) => {
+        if (allowed(command)) pads.get('pad' + index)?.command(command)
+      },
     })
     return () => {
       detachKeys()
@@ -298,7 +318,6 @@ function useFitScale(width: number, height: number, bottom = 0): number {
   return scale
 }
 
-/** pauza na TV: graj dalej albo koniec gry (powrót do lobby) — myszką lub klawiszami */
 /** pozycje menu pauzy; „Wyjdź z gry” tylko w aplikacji na TV box */
 function pauseOptions(xp: boolean, openXp: () => void) {
   const options: { label: string; run: () => void }[] = [
@@ -311,119 +330,65 @@ function pauseOptions(xp: boolean, openXp: () => void) {
 }
 
 /**
- * Menu pauzy: wybór krzyżakiem / gałką pada albo strzałkami pilota, zatwierdzenie A / ✕
- * albo OK / Enter, B / ○ albo Esc (Wstecz na pilocie) — wstecz. „Rozwój XP” otwiera listę
- * ulepszeń drużyny, kupowanych tak samo z pada.
+ * Lista ulepszeń drużyny kupowanych z pada / pilota / klawiatury — ta sama w pauzie i w lobby.
+ * Otwarta leży na wierzchu stosu menu, więc sterowanie trafia tylko do niej.
+ */
+function XpMenu({ xp, onBack }: { xp: XpState; onBack: () => void }) {
+  const buy = (name: (typeof XP_TRAITS)[number]) => {
+    if (xp.levels[name] < xp.maxLevel && xp.bank >= xpCost(xp, name))
+      sendParty({ t: 'xp-buy', trait: name })
+  }
+  const [trait, setTrait] = useMenuList(
+    XP_TRAITS.map((name) => ({ run: () => buy(name) })),
+    { onBack },
+  )
+  return (
+    <div className="tv-pause" role="dialog" aria-label="Rozwój XP">
+      <p className="tv-pause-title">ROZWÓJ XP</p>
+      <p className="tv-pause-bank">{xp.bank} XP do wydania</p>
+      <div className="tv-pause-xp">
+        {XP_TRAITS.map((name, i) => {
+          const level = xp.levels[name]
+          const max = level >= xp.maxLevel
+          return (
+            <button
+              key={name}
+              type="button"
+              className={`tv-toggle${i === trait ? ' on' : ''}`}
+              onMouseEnter={() => setTrait(i)}
+              onClick={(e) => {
+                buy(name)
+                e.currentTarget.blur()
+              }}
+            >
+              <span>
+                {i === trait ? '> ' : ''}
+                {XP_LABELS[name]}
+              </span>
+              <span>
+                LV {level}/{xp.maxLevel} · {xpBenefit(xp, name, level)}
+              </span>
+              <span>{max ? 'MAKSIMUM' : `${xpCost(xp, name)} XP`}</span>
+            </button>
+          )
+        })}
+      </div>
+      <p className="tv-pause-keys">{menuHint()}</p>
+    </div>
+  )
+}
+
+/**
+ * Menu pauzy: wybór, akceptacja i wstecz jak w każdym menu (menuInput.ts); START / Options
+ * albo wstecz — graj dalej. „Rozwój XP” otwiera listę ulepszeń drużyny.
  */
 function TvPauseMenu({ room }: { room: PartyRoomState }) {
-  const box = room.box === true
   const xp = room.xp?.config.enabled === true ? room.xp : null
-  const [view, setView] = useState<'menu' | 'xp'>('menu')
-  const [choice, setChoice] = useState(0)
-  const [trait, setTrait] = useState(0)
-  const options = pauseOptions(xp != null, () => setView('xp'))
-  const latest = useRef({ view, choice, trait, options, xp })
-  latest.current = { view, choice, trait, options, xp }
+  const [xpOpen, setXpOpen] = useState(false)
+  const options = pauseOptions(xp != null, () => setXpOpen(true))
+  const [choice, setChoice] = useMenuList(options, { onBack: () => sendParty({ t: 'pause' }) })
 
-  useEffect(() => {
-    const move = (delta: number) => {
-      const { view: v, options: o } = latest.current
-      if (v === 'xp') setTrait((t) => (t + delta + XP_TRAITS.length) % XP_TRAITS.length)
-      else setChoice((c) => (c + delta + o.length) % o.length)
-    }
-    const confirm = () => {
-      const { view: v, choice: c, trait: t, options: o, xp: state } = latest.current
-      if (v === 'menu') o[c]?.run()
-      else if (state != null) {
-        const name = XP_TRAITS[t]!
-        if (state.levels[name] < state.maxLevel && state.bank >= xpCost(state, name))
-          sendParty({ t: 'xp-buy', trait: name })
-      }
-    }
-    const back = () => {
-      if (latest.current.view === 'xp') setView('menu')
-      else sendParty({ t: 'pause' })
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.repeat && (e.key === 'Enter' || e.key === ' ')) return
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') move(-1)
-      else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') move(1)
-      else if (e.key === 'Enter' || e.key === ' ') confirm()
-      else if (e.key === 'Escape') back()
-      else return
-      e.preventDefault()
-      e.stopPropagation()
-    }
-    document.addEventListener('keydown', onKey, true)
-
-    // pady: zbocze krzyżaka / gałki zmienia wybór, zbocze A / ✕ zatwierdza, B / ○ wstecz;
-    // stan z chwili otwarcia menu to punkt wyjścia (START, który włączył pauzę, nic tu nie robi)
-    const held = new Map<number, { dir: number; ok: boolean; back: boolean }>()
-    let raf = 0
-    const tick = () => {
-      for (const gp of navigator.getGamepads?.() ?? []) {
-        if (gp == null) continue
-        const b = (i: number) => gp.buttons[i]?.pressed === true
-        const y = gp.axes[1] ?? 0
-        const x = gp.axes[0] ?? 0
-        const dir =
-          b(12) || b(14) || y < -0.6 || x < -0.6 ? -1 : b(13) || b(15) || y > 0.6 || x > 0.6 ? 1 : 0
-        const now = { dir, ok: b(0), back: b(1) }
-        const prev = held.get(gp.index)
-        if (prev != null) {
-          if (now.dir !== 0 && now.dir !== prev.dir) move(now.dir)
-          if (now.ok && !prev.ok) confirm()
-          if (now.back && !prev.back) back()
-        }
-        held.set(gp.index, now)
-      }
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => {
-      document.removeEventListener('keydown', onKey, true)
-      cancelAnimationFrame(raf)
-    }
-  }, [])
-
-  if (view === 'xp' && xp != null) {
-    return (
-      <div className="tv-pause" role="dialog" aria-label="Rozwój XP">
-        <p className="tv-pause-title">ROZWÓJ XP</p>
-        <p className="tv-pause-bank">{xp.bank} XP do wydania</p>
-        <div className="tv-pause-xp">
-          {XP_TRAITS.map((name, i) => {
-            const level = xp.levels[name]
-            const cost = xpCost(xp, name)
-            const max = level >= xp.maxLevel
-            return (
-              <button
-                key={name}
-                type="button"
-                className={`tv-toggle${i === trait ? ' on' : ''}`}
-                onMouseEnter={() => setTrait(i)}
-                onClick={() => {
-                  if (!max && xp.bank >= cost) sendParty({ t: 'xp-buy', trait: name })
-                }}
-              >
-                <span>
-                  {i === trait ? '> ' : ''}
-                  {XP_LABELS[name]}
-                </span>
-                <span>
-                  LV {level}/{xp.maxLevel} · {xpBenefit(xp, name, level)}
-                </span>
-                <span>{max ? 'MAKSIMUM' : `${cost} XP`}</span>
-              </button>
-            )
-          })}
-        </div>
-        <p className="tv-pause-keys">
-          Wybór: krzyżak · kup: A / OK · wstecz: B / Wstecz na pilocie
-        </p>
-      </div>
-    )
-  }
+  if (xpOpen && xp != null) return <XpMenu xp={xp} onBack={() => setXpOpen(false)} />
 
   return (
     <div className="tv-pause" role="dialog" aria-label="Pauza">
@@ -444,11 +409,7 @@ function TvPauseMenu({ room }: { room: PartyRoomState }) {
           </button>
         ))}
       </div>
-      <p className="tv-pause-keys">
-        {box || insideAndroidApp()
-          ? 'Wybór: krzyżak · zatwierdź: A / OK na pilocie · START, B albo Wstecz — graj dalej'
-          : 'Wybór: strzałki / krzyżak · zatwierdź: Enter / ✕ · Esc / P / Options — graj dalej · Q / L1 — koniec gry'}
-      </p>
+      <p className="tv-pause-keys">{menuHint()} · START — graj dalej</p>
     </div>
   )
 }
@@ -785,13 +746,16 @@ function Option({
   name,
   children,
   note,
+  selected = false,
 }: {
   name: string
   children: React.ReactNode
   note?: React.ReactNode
+  /** kursor menu ustawień stoi na tym wierszu */
+  selected?: boolean
 }) {
   return (
-    <div className="tt-opcja">
+    <div className={`tt-opcja${selected ? ' wybrana' : ''}`}>
       <span className="tt-opcja-nazwa">{name}</span>
       <div className="tt-wybor">{children}</div>
       {note != null && <small>{note}</small>}
@@ -801,6 +765,70 @@ function Option({
 
 /** klawisz w stopce */
 const Key = ({ k }: { k: string }) => <kbd>{k}</kbd>
+
+type SettingId = 'stage' | 'difficulty' | 'team' | 'record' | 'keyboard' | 'volume' | 'xp'
+
+/**
+ * Ustawienia lobby jako menu: A / ✕ / OK otwiera (kursor staje na pierwszym wierszu), góra / dół
+ * wybiera wiersz, lewo / prawo zmienia wartość, B / ○ / Wstecz zamyka. Nowe ustawienie to nowy
+ * wiersz na liście `rows` — sterowanie dostaje za darmo.
+ */
+function useLobbySettings(
+  room: PartyRoomState | null,
+  localPlayers: LocalPlayer[],
+  keyboardOn: boolean,
+  onKeyboard: (on: boolean) => void,
+) {
+  const [open, setOpen] = useState(false)
+  const [xpOpen, setXpOpen] = useState(false)
+  const [volume, setVolume] = useState<VolumeLevel>(audio.volumeLevel)
+
+  const rows: (MenuItem & { id: SettingId })[] = []
+  if (room != null) {
+    rows.push({ id: 'stage', step: (delta) => sendParty({ t: 'stage', delta }) })
+    if ((room.difficultyNames?.length ?? 0) > 1)
+      rows.push({ id: 'difficulty', step: (delta) => sendParty({ t: 'difficulty', delta }) })
+    if (room.profile != null && !room.box) {
+      rows.push({ id: 'team', step: (delta) => sendParty({ t: 'profile', delta }) })
+      if (hasRecordStart(room)) {
+        const on = !room.profile.fromRecord
+        rows.push({ id: 'record', run: () => sendParty({ t: 'from-record', on }) })
+      }
+    }
+    if (!room.box && !insideAndroidApp())
+      rows.push({ id: 'keyboard', step: () => onKeyboard(!keyboardOn) })
+    rows.push({
+      id: 'volume',
+      step: (delta) => {
+        const levels = Object.keys(VOLUME_LEVELS) as VolumeLevel[]
+        const next = levels[levels.indexOf(audio.volumeLevel) + delta]
+        if (next == null) return
+        audio.setVolumeLevel(next)
+        setVolume(next)
+      },
+    })
+    if (room.xp?.config.enabled === true) rows.push({ id: 'xp', run: () => setXpOpen(true) })
+  }
+
+  // ustawienia zmienia ekran (pilot, klawiatura, która nie gra) i pierwszy gracz — jak skróty L1 / △
+  const allow = (source: MenuSource) => {
+    const key = source.kind === 'pad' ? 'pad' + source.index : 'kb'
+    const slot = localPlayers.find((p) => p.key === key)?.slot
+    return slot == null || room?.difficultyChooser == null || slot === room.difficultyChooser
+  }
+  useMenuInput(
+    (action, source) => {
+      if (action !== 'accept' || !allow(source)) return false
+      // Enter gracza z klawiatury to START gry, nie „akceptuj”
+      if (source.kind === 'keys' && source.key === 'Enter' && keyboardOn) return false
+      setOpen(true)
+    },
+    { modal: false, enabled: room != null && !open },
+  )
+  const [index] = useMenuList(rows, { enabled: open, onBack: () => setOpen(false), allow })
+  const selected = (id: SettingId) => open && rows[index]?.id === id
+  return { open, selected, xpOpen, setXpOpen, volume }
+}
 
 function TvLobby({
   room,
@@ -820,6 +848,7 @@ function TvLobby({
   const error = usePartyStore((s) => s.error)
   const audioLocked = useAudioLocked()
   const avatar = useVhPx(7.5)
+  const settings = useLobbySettings(room, localPlayers, keyboardOn, onKeyboard)
 
   if (room == null) {
     return (
@@ -905,9 +934,9 @@ function TvLobby({
             )}
           </section>
 
-          <section className="tt-panel tt-ustawienia">
+          <section className={`tt-panel tt-ustawienia${settings.open ? ' aktywny' : ''}`}>
             <h2>Ustawienia</h2>
-            <Option name="Plansza">
+            <Option name="Plansza" selected={settings.selected('stage')}>
               <Arrow
                 dir="left"
                 label="Poprzednia plansza"
@@ -923,6 +952,7 @@ function TvLobby({
             {(room.difficultyNames?.length ?? 0) > 1 && (
               <Option
                 name="Poziom"
+                selected={settings.selected('difficulty')}
                 note={
                   room.difficultyChooser != null
                     ? `zmienia też Gracz ${room.difficultyChooser + 1}`
@@ -945,13 +975,16 @@ function TvLobby({
             {room.profile != null && !room.box && (
               <Option
                 name="Drużyna"
+                selected={settings.selected('team')}
                 note={
                   <>
                     rekord: plansza {recordStage(room)}
                     {hasRecordStart(room) && (
                       <button
                         type="button"
-                        className={`tt-btn tt-maly-btn${room.profile.fromRecord ? ' on' : ''}`}
+                        className={`tt-btn tt-maly-btn${room.profile.fromRecord ? ' on' : ''}${
+                          settings.selected('record') ? ' wybrana' : ''
+                        }`}
                         onClick={(e) => {
                           sendParty({ t: 'from-record', on: !room.profile!.fromRecord })
                           e.currentTarget.blur()
@@ -979,6 +1012,7 @@ function TvLobby({
             {!room.box && (
               <Option
                 name="Sterowanie"
+                selected={settings.selected('keyboard')}
                 note={
                   <>
                     pady PS / Xbox działają zawsze
@@ -1019,9 +1053,30 @@ function TvLobby({
                 </div>
               </Option>
             )}
-            <Option name="Głośność">
-              <VolumeControl muted={mute} />
+            <Option name="Głośność" selected={settings.selected('volume')}>
+              <VolumeControl key={settings.volume} muted={mute} />
             </Option>
+            {room.xp?.config.enabled === true && (
+              <Option name="Rozwój XP" selected={settings.selected('xp')}>
+                <button
+                  type="button"
+                  className="tt-btn"
+                  onClick={(e) => {
+                    settings.setXpOpen(true)
+                    e.currentTarget.blur()
+                  }}
+                >
+                  Ulepszenia drużyny
+                </button>
+              </Option>
+            )}
+            <p className="tt-wskazowka">
+              {settings.open
+                ? menuHint({ values: true })
+                : insideAndroidApp()
+                  ? 'Ustawienia padem: A / OK · zmienia Gracz 1'
+                  : 'Ustawienia padem: A / ✕ (klawiatura: spacja) · zmienia Gracz 1'}
+            </p>
           </section>
 
           {!room.box && (
@@ -1039,6 +1094,9 @@ function TvLobby({
             </span>
             <span>
               Start: <Key k="START" />
+            </span>
+            <span>
+              Ustawienia: <Key k="A" /> · wstecz <Key k="B" />
             </span>
             <span>
               Plansza: <Key k="L1" /> <Key k="Y" />
@@ -1065,6 +1123,9 @@ function TvLobby({
               Start: <Key k="Options" /> <Key k="Enter" />
             </span>
             <span>
+              Ustawienia: <Key k="✕" /> <Key k="Spacja" /> · wstecz <Key k="○" /> <Key k="Esc" />
+            </span>
+            <span>
               Plansza: <Key k="L1" /> <Key k="△" /> / <Key k="Q" /> <Key k="E" />
             </span>
             <span>
@@ -1077,10 +1138,12 @@ function TvLobby({
               Profil: <Key k="←" /> <Key k="→" />
             </span>
             <span>
-              Pauza: <Key k="Esc" /> <Key k="P" /> · koniec gry w pauzie: <Key k="Q" />{' '}
-              <Key k="L1" />
+              Pauza: <Key k="Options" /> <Key k="Esc" /> <Key k="P" />
             </span>
           </footer>
+        )}
+        {settings.xpOpen && room.xp != null && (
+          <XpMenu xp={room.xp} onBack={() => settings.setXpOpen(false)} />
         )}
         {audioLocked && (
           <p className="tt-uwaga tt-dzwiek">Naciśnij OK na pilocie, aby włączyć dźwięk</p>

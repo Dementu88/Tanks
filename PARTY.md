@@ -23,27 +23,45 @@
 
 ## Jak grać (tryby)
 
-| ekran | sterowanie | adres |
-|---|---|---|
-| telewizor | telefony (QR) | `#/tv` |
+| ekran     | sterowanie                                                            | adres                                |
+| --------- | --------------------------------------------------------------------- | ------------------------------------ |
+| telewizor | telefony (QR)                                                         | `#/tv`                               |
 | telewizor | pad PS / Xbox podłączony do TV (jeśli przeglądarka TV obsługuje pady) | `#/tv` — naciśnij przycisk na padzie |
-| telefon | pad PS / Xbox podłączony do telefonu (Bluetooth) | pad z QR, pad steruje zamiast dotyku |
-| komputer | klawiatura i pady PS / Xbox, telefony opcjonalnie | `#/pc` (`uruchom_lokalnie.bat`) |
+| telefon   | pad PS / Xbox podłączony do telefonu (Bluetooth)                      | pad z QR, pad steruje zamiast dotyku |
+| komputer  | klawiatura i pady PS / Xbox, telefony opcjonalnie                     | `#/pc` (`uruchom_lokalnie.bat`)      |
 
 Pad: krzyżak = jazda, lewa gałka = obrót (małe wychylenie) lub jazda, ✕ / □ / R1 / R2 = ogień,
 Options = start / pauza, L1 / △ = plansza, L2 / Share = poziom trudności. Gracze na ekranie to dla serwera zwykłe pady
 (`src/party/localPad.ts`), mapowanie w `src/party/controls.ts`.
 
+### Menu na ekranie (pad, klawiatura, pilot)
+
+Każde menu działa tak samo (`src/party/menuInput.ts`):
+
+| co                | pad             | klawiatura / pilot            |
+| ----------------- | --------------- | ----------------------------- |
+| ruch kursora      | krzyżak / gałka | strzałki (w menu też WASD)    |
+| akceptuj          | A / ✕           | Enter, spacja, OK             |
+| wstecz            | B / ○           | Esc, Wstecz                   |
+| start gry / pauza | START / Options | Enter w lobby, Esc / P w grze |
+
+- Lobby: A / ✕ otwiera Ustawienia (kursor na wierszach, lewo / prawo zmienia wartość). Zmienia je
+  ekran (pilot, klawiatura, która nie gra) i Gracz 1. Bez otwartego menu krzyżak zmienia własny
+  profil i kolor; skróty L1 / △ i L2 / Share zostają.
+- Pauza: Graj dalej, Rozwój XP, Koniec gry. Stary skrót Q / L1 „koniec gry” usunięty.
+- Nowe menu: lista pozycji przez `useMenuList` (`src/party/useMenu.ts`), a nowe ustawienie lobby
+  to nowy wiersz w `useLobbySettings` (`TvScreen.tsx`). Otwarte menu zabiera graczom sterowanie.
+
 ## Programy (dwuklik)
 
-| plik | co robi |
-|---|---|
-| `uruchom_lokalnie.bat` | gra na tym PC (`#/pc`: klawiatura + pady); TV w domu: `http://<IP PC>:8090/tv` |
-| `test_na_pc.bat` | szybki test: build, restart lokalnego serwera, otwiera `#/test` — TV i pad obok siebie, pad z klawiatury (`-BezBudowania`) |
-| `aktualizuj_serwer.bat` | menu: aktualizacja serwera, włącz/wyłącz grę, stan (`-BezTestow`, `-TylkoPaczka`, `-Online`, `-Offline`, `-Status`) |
-| `tryb_developera.bat` | `#/dev`: gra + panel (poziom LV1–LV5, statystyki z zapisem, nieśmiertelność, wrogowie, podgląd animacji) |
-| `edytor_grafik.bat` | arkusz od czata → pliki gry: wykrywa czołgi, usuwa strzałki i napisy, siatka 32×32 → 64×64, podgląd 32/72 px i animacji, „Zapisz do gry” (`narzedzia/arkusze/`) |
-| `klucz_ssh.bat` | tworzy klucz SSH i kopiuje publiczny do schowka (do wklejenia czatowi) |
+| plik                    | co robi                                                                                                                                                         |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uruchom_lokalnie.bat`  | gra na tym PC (`#/pc`: klawiatura + pady); TV w domu: `http://<IP PC>:8090/tv`                                                                                  |
+| `test_na_pc.bat`        | szybki test: build, restart lokalnego serwera, otwiera `#/test` — TV i pad obok siebie, pad z klawiatury (`-BezBudowania`)                                      |
+| `aktualizuj_serwer.bat` | menu: aktualizacja serwera, włącz/wyłącz grę, stan (`-BezTestow`, `-TylkoPaczka`, `-Online`, `-Offline`, `-Status`)                                             |
+| `tryb_developera.bat`   | `#/dev`: gra + panel (poziom LV1–LV5, statystyki z zapisem, nieśmiertelność, wrogowie, podgląd animacji)                                                        |
+| `edytor_grafik.bat`     | arkusz od czata → pliki gry: wykrywa czołgi, usuwa strzałki i napisy, siatka 32×32 → 64×64, podgląd 32/72 px i animacji, „Zapisz do gry” (`narzedzia/arkusze/`) |
+| `klucz_ssh.bat`         | tworzy klucz SSH i kopiuje publiczny do schowka (do wklejenia czatowi)                                                                                          |
 
 Ustawienia serwera (host, port SSH, katalog) są na górze `narzedzia/aktualizuj_serwer.ps1`.
 Przygotowanie serwera: `ZADANIE_battle_city_mikrus_dla_ChatGPT.md`, potem `ZADANIE_battle_city_uprawnienia_…` i `ZADANIE_battle_city_zabezpieczenia_…`.
