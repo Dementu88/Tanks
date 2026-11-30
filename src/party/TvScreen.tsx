@@ -891,12 +891,22 @@ function useLobbySettings(
   useMenuInput(
     (action, source) => {
       if (action !== 'accept' || !allow(source)) return false
-      // Enter gracza z klawiatury to START gry, nie „akceptuj”
-      if (source.kind === 'keys' && source.key === 'Enter' && keyboardOn) return false
+      // gracz z klawiatury: Enter to START, spacja to strzał (i dołączenie) — ustawienia ma pod Tab
+      if (source.kind === 'keys' && keyboardOn) return false
       setOpen(true)
     },
     { modal: false, enabled: room != null && !open },
   )
+  useEffect(() => {
+    if (room == null || open || !keyboardOn) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return
+      e.preventDefault()
+      setOpen(true)
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [room != null, open, keyboardOn])
   const [index] = useMenuList(rows, { enabled: open, onBack: () => setOpen(false), allow })
   const selected = (id: SettingId) => open && rows[index]?.id === id
   return { open, selected, xpOpen, setXpOpen, playersOpen, setPlayersOpen, volume }
@@ -1219,7 +1229,9 @@ function TvLobby({
                 ? menuHint({ values: true })
                 : insideAndroidApp()
                   ? 'Ustawienia padem: A / OK · zmienia Gracz 1'
-                  : 'Ustawienia padem: A / ✕ (klawiatura: spacja) · zmienia Gracz 1'}
+                  : keyboardOn
+                    ? 'Ustawienia padem: A / ✕ (klawiatura: Tab) · zmienia Gracz 1'
+                    : 'Ustawienia padem: A / ✕ (klawiatura: spacja) · zmienia Gracz 1'}
             </p>
           </section>
 
@@ -1267,7 +1279,7 @@ function TvLobby({
               Start: <Key k="Options" /> <Key k="Enter" />
             </span>
             <span>
-              Ustawienia: <Key k="✕" /> <Key k="Spacja" /> · wstecz <Key k="○" /> <Key k="Esc" />
+              Ustawienia: <Key k="✕" /> <Key k="Tab" /> · wstecz <Key k="○" /> <Key k="Esc" />
             </span>
             <span>
               Plansza: <Key k="L1" /> <Key k="△" /> / <Key k="Q" /> <Key k="E" />
