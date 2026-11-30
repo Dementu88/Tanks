@@ -22,6 +22,8 @@ export interface PilotSkill {
   guardEagle: boolean
   /** strzela z wyprzedzeniem do wroga, który dopiero wjedzie na linię strzału */
   lead: boolean
+  /** nie strzela, gdy kolega zdąży wjechać w tor pocisku (trafiony kolega stoi zamrożony) */
+  friendlyCare: boolean
 }
 
 export const PILOT_MIN_LEVEL = 1
@@ -40,6 +42,7 @@ const LEVELS: PilotSkill[] = [
     powerUps: false,
     guardEagle: false,
     lead: false,
+    friendlyCare: false,
   },
   // 2 — zestrzeliwuje pociski, omija lufy, zbiera znajdźki; orła dalej nie pilnuje
   {
@@ -52,8 +55,9 @@ const LEVELS: PilotSkill[] = [
     powerUps: true,
     guardEagle: false,
     lead: false,
+    friendlyCare: false,
   },
-  // 3 — broni orła, celuje szybciej
+  // 3 — broni orła, celuje szybciej, uważa na kolegę przy strzale
   {
     replanMs: 450,
     aimDelayMs: 150,
@@ -64,6 +68,7 @@ const LEVELS: PilotSkill[] = [
     powerUps: true,
     guardEagle: true,
     lead: false,
+    friendlyCare: true,
   },
   // 4 — pilot z oryginału
   {
@@ -76,10 +81,14 @@ const LEVELS: PilotSkill[] = [
     powerUps: true,
     guardEagle: true,
     lead: false,
+    friendlyCare: true,
   },
   // 5 — koks: dwa razy szybciej zmienia plan i strzela z wyprzedzeniem. W pomiarach wersja,
   // która nie schodziła z linii luf („niczego się nie boi”), wygrywała rzadziej niż poziom 4,
-  // więc ostrożność zostaje
+  // więc ostrożność zostaje.
+  // Smycz (słabszy pilot trzyma się bazy albo gracza) i osłona gracza (pierwszeństwo dla wrogów
+  // przy graczu) w pomiarach test/mate-arena.test.ts obniżały wygrane: pilot przy bazie ściąga
+  // ogień na orła — dlatego ich tu nie ma
   {
     replanMs: 150,
     aimDelayMs: 0,
@@ -90,6 +99,7 @@ const LEVELS: PilotSkill[] = [
     powerUps: true,
     guardEagle: true,
     lead: true,
+    friendlyCare: true,
   },
 ]
 

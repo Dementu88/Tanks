@@ -66,6 +66,19 @@ Każde menu działa tak samo (`src/party/menuInput.ts`):
   zestaw umiejętności pilota (`src/engine/ai/pilot-skill.ts`): czas reakcji, opóźnienie strzału,
   zestrzeliwanie pocisków, omijanie luf, znajdźki, pilnowanie orła, strzał z wyprzedzeniem.
   Poziom 4 to pilot z oryginału. Czołg ma te same statystyki i bonusy XP co gracze.
+- Od poziomu 3 towarzysz nie strzela, gdy gracz zdąży wjechać w tor pocisku. Na żadnym poziomie
+  nie zestrzeliwuje pocisku przez gracza, który stoi bliżej niż ten pocisk.
+- Pomiar z graczem: `MATE_ARENA=1 pnpm vitest run test/mate-arena.test.ts`. Gracza udaje pilot
+  (`MATE_HUMAN`, domyślnie 3), a `MATE_LEVELS` zawiera 0, czyli grę bez towarzysza. Wynik ze
+  słabszym graczem (pilot LV2, 8 plansz × 12 ziaren):
+  - sam gracz wygrywa 23% gier; z towarzyszem LV1 58%, LV3 81%, LV5 89%;
+  - mrożenie gracza spada z 0,6 do 0,1 na planszę;
+  - towarzysz LV1 ginie częściej niż gracz (2,8 wobec 2,1 na planszę);
+  - od LV4 towarzysz zabija więcej wrogów niż gracz.
+- Odrzucone po pomiarach:
+  - smycz dla słabszych poziomów (przy bazie albo przy graczu): towarzysz przy bazie ściąga ogień
+    na orła;
+  - osłona gracza: wrogowie przy graczu dostają pierwszeństwo, a wygranych jest mniej.
 - Wrogowie zabici przez towarzysza nie dają XP drużyny; nie ma on profilu ani statystyk.
 - **Symulator**: towarzysz włączony i żadnego gracza → „Puść towarzysza samego”. Gra sam od
   wybranej planszy, nic się nie zapisuje (XP, statystyki, rekord). Pauza: Esc / B / Wstecz; w menu

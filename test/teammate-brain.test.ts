@@ -159,6 +159,38 @@ describe('TeammateBrain 自保', () => {
     })
   })
 
+  it('zestrzeliwanie pocisku nie strzela przez kolegę stojącego bliżej niż ten pocisk', () => {
+    const me = player(96, 128, 'up')
+    const bullets = [botBullet(102, 76, 'down')]
+    const alone = { ...makeContext([me]), bullets }
+    const brain = new TeammateBrain()
+    brain.move(me, alone, STEP_MS)
+    expect(brain.fire(me, alone)).toBe(true)
+
+    const friend = player(96, 96, 'up')
+    const together = { ...makeContext([me, friend]), bullets }
+    const careful = new TeammateBrain()
+    careful.move(me, together, STEP_MS)
+    expect(careful.fire(me, together)).toBe(false)
+  })
+
+  it('od LV3 nie strzela, gdy kolega obok toru zdąży w niego wjechać; LV2 strzela', () => {
+    const me = player(32, 160, 'up')
+    const target = bot(32, 32)
+    const beside = player(46, 112, 'left')
+    const ctx = makeContext([me, target, beside])
+    const brain = (level: number) => {
+      const b = new TeammateBrain()
+      b.setLevel(level)
+      return b
+    }
+    expect(brain(5).fire(me, ctx, STEP_MS)).toBe(false)
+    expect(brain(2).fire(me, ctx, 400)).toBe(true)
+    // kolega daleko z boku nie zdąży wjechać w tor
+    const far = makeContext([me, target, player(112, 112, 'left')])
+    expect(brain(5).fire(me, far, STEP_MS)).toBe(true)
+  })
+
   it('往前走会正好撞上横穿过来的子弹时停下；子弹已经过去、或者中间有砖挡着就照走', () => {
     const me = player(96, 128, 'up')
     const withBullet = (x: number, overrides: Record<string, string> = {}) => ({

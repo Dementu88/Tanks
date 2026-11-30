@@ -1,4 +1,5 @@
 import { BLOCK_SIZE, BULLET_SIZE, FIELD_WIDTH, TANK_SIZE } from '../constants'
+import type Bullet from '../entities/Bullet'
 import type PowerUp from '../entities/PowerUp'
 import type Tank from '../entities/Tank'
 import type TerrainMap from '../map/TerrainMap'
@@ -105,6 +106,14 @@ function nearest(graph: DigGraph, spots: number[]): number {
   return Math.min(...spots.map((t) => graph.dist[t]))
 }
 
+/** od wylotu lufy do pocisku lecącego w stronę czołgu */
+function gapTo(tank: Tank, bullet: Bullet): number {
+  const { axis, delta } = getDirectionInfo(tank.direction)
+  return delta > 0
+    ? bullet[axis] - (tank[axis] + TANK_SIZE)
+    : tank[axis] - (bullet[axis] + BULLET_SIZE)
+}
+
 function sidePenalty(pos: Point, side: number): number {
   const center = pos.x + BLOCK_SIZE / 2 - FIELD_WIDTH / 2
   return side !== 0 && Math.sign(center) === -side ? SIDE_PENALTY : 0
@@ -125,6 +134,8 @@ export default class TeammateBrain implements TankController {
   private skill: PilotSkill = pilotSkill()
   /** od ilu ms wróg stoi na linii strzału (poziomy z opóźnionym spustem) */
   private aimTime = 0
+  /** pocisk, który właśnie zestrzeliwuje */
+  private threat: Bullet | null = null
 
   /** poziom umiejętności 1–5; można zmieniać w trakcie gry (symulator) */
   setLevel(level: number | undefined): void {
@@ -173,6 +184,7 @@ export default class TeammateBrain implements TankController {
     const counter = threat == null ? null : counterFire(tank, ctx, threat)
     if (counter != null) {
       this.countering = true
+      this.threat = threat
       return counter.move
     }
     const evade = tank.helmetDuration > 0 || !skill.evade ? undefined : avoidAim(tank, ctx)
@@ -239,19 +251,44 @@ export default class TeammateBrain implements TankController {
   }
 
   fire(tank: Tank, ctx: AIContext, delta = 0): boolean {
-    if (this.digging || this.countering) {
-      // 打砖时子弹一出膛就打到砖，对射时要的是抵消来弹，前面是谁都不要紧
+    if (this.digging) {
+      // 打砖时子弹一出膛就打到砖
       return true
     }
     const lane = scanLane(ctx.map, ctx.tanks, tank, tank, tank.direction)
     const { hit, bricks } = lane
+    if (this.countering) {
+      // zestrzeliwanie pocisku: byle nie przez kolegę, który stoi bliżej niż ten pocisk
+      return hit.kind !== 'player' || this.threat == null || hit.distance > gapTo(tank, this.threat)
+    }
     const onTarget = hit.kind === 'bot' && (bricks === 0 || hit.distance <= MAX_FIRE_THROUGH_BRICK)
+    let shoot: boolean
     if (this.skill.aimDelayMs > 0) {
       // słabszy pilot naciska spust z opóźnieniem — wróg, który tylko przejeżdża, zdąży uciec
       this.aimTime = onTarget ? this.aimTime + delta : 0
-      return onTarget && this.aimTime >= this.skill.aimDelayMs
+      shoot = onTarget && this.aimTime >= this.skill.aimDelayMs
+    } else {
+      shoot = onTarget || (this.skill.lead && this.leadShot(tank, ctx, lane))
     }
-    return onTarget || (this.skill.lead && this.leadShot(tank, ctx, lane))
+    return shoot && !(this.skill.friendlyCare && this.friendMayCross(tank, ctx, hit.distance))
+  }
+
+  /** kolega jest obok toru pocisku, bliżej niż cel, i zdąży w niego wjechać, zanim pocisk go minie */
+  private friendMayCross(tank: Tank, ctx: AIContext, reach: number): boolean {
+    const { axis, delta: sign } = getDirectionInfo(tank.direction)
+    const cross = axis === 'x' ? 'y' : 'x'
+    const lo = tank[cross] + BULLET_OFFSET
+    const hi = lo + BULLET_SIZE
+    const speed = bulletSpeed(tank)
+    for (const friend of ctx.players) {
+      if (friend == null || friend === tank || !friend.alive) continue
+      const ahead =
+        sign > 0 ? friend[axis] - (tank[axis] + TANK_SIZE) : tank[axis] - (friend[axis] + TANK_SIZE)
+      if (ahead < 0 || ahead >= reach) continue
+      const gap = Math.max(0, friend[cross] - hi, lo - (friend[cross] + TANK_SIZE))
+      if (gap <= moveSpeed(friend) * ((ahead + TANK_SIZE) / speed)) return true
+    }
+    return false
   }
 
   /**
