@@ -41,6 +41,7 @@ import {
   type PartyClientMessage,
   type PartyRoomState,
   type PartyServerMessage,
+  type RosterOp,
 } from '../src/party/protocol'
 import { DEFAULT_DIFFICULTY, DIFFICULTY_LEVELS } from '../src/engine/difficulty'
 import { randomCampaign } from '../src/engine/map/randomStage'
@@ -254,6 +255,27 @@ export function createPartyServer({
     }
   }
 
+  const rosterChange = (op: RosterOp): boolean => {
+    switch (op?.a) {
+      case 'add':
+        return book.addPlayer(op.name) != null
+      case 'rename':
+        return book.renamePlayer(String(op.id), op.name)
+      case 'logo':
+        return book.editable && book.setLogo(String(op.id), String(op.logo))
+      case 'remove': {
+        const id = String(op.id)
+        if (!book.editable || !book.removePlayer(id)) return false
+        // usuniętego profilu nikt już nie ma wybranego — zostaje gościem
+        for (const r of rooms.values())
+          for (const pad of r.pads) if (pad?.player === id) pad.player = null
+        return true
+      }
+      default:
+        return false
+    }
+  }
+
   const newCode = (): string | null => {
     for (let i = 0; i < 100; i += 1) {
       const code = String(1000 + Math.floor(Math.random() * 9000))
@@ -324,6 +346,7 @@ export function createPartyServer({
     mate: room.mate,
     mateSlot: room.game != null ? (room.game.mate?.slot ?? null) : mateSlot(room),
     sim: room.game?.sim === true ? true : undefined,
+    editPlayers: book.editable || undefined,
     xp: profiles.xp.snapshot(),
     players: book.defs.map((d) => ({
       id: d.id,
@@ -895,6 +918,12 @@ export function createPartyServer({
     if (room.tvs.has(ws) && (msg.t === 'pause' || msg.t === 'quit')) {
       if (msg.t === 'pause') togglePause(room)
       else if (room.game != null) stopGame(room, null)
+      return
+    }
+    if (msg.t === 'roster') {
+      // lokalnie na PC: listę graczy zmienia ekran, i tylko gdy nikt nie gra
+      if (!room.tvs.has(ws) || [...rooms.values()].some((r) => r.game != null)) return
+      if (rosterChange(msg.op)) for (const r of rooms.values()) broadcastRoom(r)
       return
     }
     if (msg.t === 'mate') {

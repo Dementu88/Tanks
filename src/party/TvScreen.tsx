@@ -44,6 +44,7 @@ import { SLOT_COLORS, useBodyClass } from './shared'
 import { rankProgress } from './ranks'
 import { exitAndroidApp, insideAndroidApp } from './androidPads'
 import { MATE_HEX, mateLabel } from './mate'
+import PlayersEditor from './PlayersEditor'
 import './party.css'
 import './tvLobby.css'
 
@@ -814,6 +815,7 @@ type SettingId =
   | 'keyboard'
   | 'volume'
   | 'xp'
+  | 'players'
 
 /**
  * Ustawienia lobby jako menu: A / ✕ / OK otwiera (kursor staje na pierwszym wierszu), góra / dół
@@ -828,6 +830,7 @@ function useLobbySettings(
 ) {
   const [open, setOpen] = useState(false)
   const [xpOpen, setXpOpen] = useState(false)
+  const [playersOpen, setPlayersOpen] = useState(false)
   const [volume, setVolume] = useState<VolumeLevel>(audio.volumeLevel)
 
   const rows: (MenuItem & { id: SettingId })[] = []
@@ -857,6 +860,7 @@ function useLobbySettings(
       },
     })
     if (room.xp?.config.enabled === true) rows.push({ id: 'xp', run: () => setXpOpen(true) })
+    if (room.editPlayers === true) rows.push({ id: 'players', run: () => setPlayersOpen(true) })
   }
 
   // ustawienia zmienia ekran (pilot, klawiatura, która nie gra) i pierwszy gracz — jak skróty L1 / △
@@ -876,7 +880,7 @@ function useLobbySettings(
   )
   const [index] = useMenuList(rows, { enabled: open, onBack: () => setOpen(false), allow })
   const selected = (id: SettingId) => open && rows[index]?.id === id
-  return { open, selected, xpOpen, setXpOpen, volume }
+  return { open, selected, xpOpen, setXpOpen, playersOpen, setPlayersOpen, volume }
 }
 
 function TvLobby({
@@ -1154,6 +1158,24 @@ function TvLobby({
                 </button>
               </Option>
             )}
+            {room.editPlayers === true && (
+              <Option
+                name="Gracze"
+                selected={settings.selected('players')}
+                note="dodawanie, nazwa, logo, usuwanie — tylko na tym komputerze"
+              >
+                <button
+                  type="button"
+                  className="tt-btn"
+                  onClick={(e) => {
+                    settings.setPlayersOpen(true)
+                    e.currentTarget.blur()
+                  }}
+                >
+                  Lista graczy
+                </button>
+              </Option>
+            )}
             <p className="tt-wskazowka">
               {settings.open
                 ? menuHint({ values: true })
@@ -1228,6 +1250,9 @@ function TvLobby({
         )}
         {settings.xpOpen && room.xp != null && (
           <XpMenu xp={room.xp} onBack={() => settings.setXpOpen(false)} />
+        )}
+        {settings.playersOpen && !room.playing && (
+          <PlayersEditor room={room} onBack={() => settings.setPlayersOpen(false)} />
         )}
         {audioLocked && (
           <p className="tt-uwaga tt-dzwiek">Naciśnij OK na pilocie, aby włączyć dźwięk</p>

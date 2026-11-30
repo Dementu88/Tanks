@@ -8,8 +8,9 @@
 #   -DodajProfil "Nazwa"   dopisuje profil druzyny do config\profile.json (potem Aktualizuj gre)
 #   -Profile       pokazuje liste profili
 #   -Gracze        pokazuje profile graczy (dodawanie / edycja / usuwanie: menu 9-12)
+#   -PobierzDane   kopiuje postep i statystyki z serwera do gry lokalnej (data\), z kopia zapasowa
 param([switch]$BezTestow, [switch]$TylkoPaczka, [switch]$Online, [switch]$Offline, [switch]$Status,
-      [string]$DodajProfil = '', [switch]$Profile, [switch]$Gracze)
+      [string]$DodajProfil = '', [switch]$Profile, [switch]$Gracze, [switch]$PobierzDane)
 
 $ErrorActionPreference = 'Stop'
 
@@ -215,6 +216,65 @@ function UsunGracza {
     Write-Host "Usunieto '$($g.nazwa)'. Jego statystyki zostaja w pliku danych serwera." -ForegroundColor Green
 }
 
+# ---- dane z serwera do gry lokalnej (jednorazowa kopia; potem gra lokalna liczy swoje) ----
+$PlikiDanych = @('profile-postep.json', 'gracze-statystyki.json')
+
+function ZatrzymajLokalnaGre {
+    # lokalny serwer zapisuje dane co kilka sekund - musi stac, zeby nie nadpisal kopii
+    $ids = Get-NetTCPConnection -LocalPort 8090 -State Listen -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty OwningProcess -Unique
+    foreach ($id in $ids) {
+        $info = Get-CimInstance Win32_Process -Filter "ProcessId = $id"
+        if ($info -and $info.Name -eq 'node.exe' -and $info.CommandLine -match 'dist-server[\\/]main\.js') {
+            Write-Host "Zatrzymuje lokalna gre (PID $id)"
+            Stop-Process -Id $id -Force
+        }
+    }
+}
+
+function PobierzDaneZSerwera {
+    Krok 'Pobieranie danych z serwera (tylko odczyt)'
+    $base64 = (& $Ssh -p $PortSsh "$Uzytkownik@$Serwer" 'battle-city-dane') -join ''
+    if ($LASTEXITCODE -ne 0 -or $base64 -eq '') {
+        throw 'Serwer nie oddal danych. Czy komenda battle-city-dane jest juz na serwerze (ZADANIE_battle_city_pobieranie_danych_dla_ChatGPT.md)?'
+    }
+    $tymczasowy = Join-Path $Root 'staging\dane-serwera'
+    if (Test-Path -LiteralPath $tymczasowy) { Remove-Item -LiteralPath $tymczasowy -Recurse -Force }
+    New-Item -ItemType Directory -Force $tymczasowy | Out-Null
+    $archiwum = Join-Path $Root 'staging\dane-serwera.tar.gz'
+    [IO.File]::WriteAllBytes($archiwum, [Convert]::FromBase64String($base64.Trim()))
+    Uruchom "$env:SystemRoot\System32\tar.exe" @('-xzf', $archiwum, '-C', $tymczasowy)
+
+    $pobrane = @()
+    foreach ($plik in $PlikiDanych) {
+        $sciezka = Join-Path $tymczasowy $plik
+        if (-not (Test-Path -LiteralPath $sciezka)) { continue }
+        $json = Get-Content -Raw -Encoding UTF8 -LiteralPath $sciezka | ConvertFrom-Json
+        if ($json.version -ne 1) { throw "$plik z serwera ma nieznany format" }
+        $pobrane += $plik
+    }
+    if ($pobrane.Count -eq 0) { throw 'W paczce z serwera nie ma danych gry' }
+
+    Krok 'Kopia zapasowa danych lokalnych'
+    ZatrzymajLokalnaGre
+    $dane = Join-Path $Root 'data'
+    $kopia = Join-Path $dane ('kopie\' + (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'))
+    New-Item -ItemType Directory -Force $kopia | Out-Null
+    foreach ($plik in $PlikiDanych) {
+        $lokalny = Join-Path $dane $plik
+        if (Test-Path -LiteralPath $lokalny) { Copy-Item -LiteralPath $lokalny $kopia }
+    }
+    Write-Host "Kopia: $kopia"
+
+    Krok 'Wgrywanie danych z serwera do gry lokalnej'
+    foreach ($plik in $pobrane) {
+        Copy-Item -LiteralPath (Join-Path $tymczasowy $plik) (Join-Path $dane $plik) -Force
+        Write-Host "  $plik"
+    }
+    Write-Host 'Gotowe. Uruchom gre: uruchom_lokalnie.bat. Lista graczy lokalnie: data\gracze.json (zmiany w lobby).' -ForegroundColor Green
+}
+
+if ($PobierzDane) { PobierzDaneZSerwera; exit 0 }
 if ($Gracze) { PokazGraczy; exit 0 }
 if ($Profile) { PokazProfile; exit 0 }
 if ($DodajProfil -ne '') { DodajProfil $DodajProfil; exit 0 }
@@ -238,6 +298,7 @@ while ($true) {
     Write-Host ' 10  Gracze: dodaj'
     Write-Host ' 11  Gracze: edytuj (nazwa, logo)'
     Write-Host ' 12  Gracze: usun'
+    Write-Host ' 13  Pobierz dane z serwera do gry lokalnej'
     Write-Host '  0  Wyjscie'
     $wybor = Read-Host 'Wybierz'
     try {
@@ -254,6 +315,7 @@ while ($true) {
             '10' { DodajGracza }
             '11' { EdytujGracza }
             '12' { UsunGracza }
+            '13' { PobierzDaneZSerwera }
             '0' { exit 0 }
             default { Write-Host 'Nieznana opcja' -ForegroundColor Yellow }
         }

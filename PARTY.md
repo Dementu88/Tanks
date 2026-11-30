@@ -72,14 +72,14 @@ Każde menu działa tak samo (`src/party/menuInput.ts`):
 
 ## Programy (dwuklik)
 
-| plik                    | co robi                                                                                                                                                         |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `uruchom_lokalnie.bat`  | gra na tym PC (`#/pc`: klawiatura + pady); TV w domu: `http://<IP PC>:8090/tv`                                                                                  |
-| `test_na_pc.bat`        | szybki test: build, restart lokalnego serwera, otwiera `#/test` — TV i pad obok siebie, pad z klawiatury (`-BezBudowania`)                                      |
-| `aktualizuj_serwer.bat` | menu: aktualizacja serwera, włącz/wyłącz grę, stan (`-BezTestow`, `-TylkoPaczka`, `-Online`, `-Offline`, `-Status`)                                             |
-| `tryb_developera.bat`   | `#/dev`: gra + panel (poziom LV1–LV5, statystyki z zapisem, nieśmiertelność, wrogowie, podgląd animacji)                                                        |
-| `edytor_grafik.bat`     | arkusz od czata → pliki gry: wykrywa czołgi, usuwa strzałki i napisy, siatka 32×32 → 64×64, podgląd 32/72 px i animacji, „Zapisz do gry” (`narzedzia/arkusze/`) |
-| `klucz_ssh.bat`         | tworzy klucz SSH i kopiuje publiczny do schowka (do wklejenia czatowi)                                                                                          |
+| plik                    | co robi                                                                                                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `uruchom_lokalnie.bat`  | gra na tym PC w osobnym oknie (Chrome / Edge jako aplikacja, F11 pełny ekran; `#/pc`: klawiatura + pady); TV w domu: `http://<IP PC>:8090/tv`                            |
+| `test_na_pc.bat`        | szybki test: build, restart lokalnego serwera, otwiera `#/test` — TV i pad obok siebie, pad z klawiatury (`-BezBudowania`)                                               |
+| `aktualizuj_serwer.bat` | menu: aktualizacja serwera, włącz/wyłącz grę, stan, 13 — dane z serwera do gry lokalnej (`-BezTestow`, `-TylkoPaczka`, `-Online`, `-Offline`, `-Status`, `-PobierzDane`) |
+| `tryb_developera.bat`   | `#/dev`: gra + panel (poziom LV1–LV5, statystyki z zapisem, nieśmiertelność, wrogowie, podgląd animacji)                                                                 |
+| `edytor_grafik.bat`     | arkusz od czata → pliki gry: wykrywa czołgi, usuwa strzałki i napisy, siatka 32×32 → 64×64, podgląd 32/72 px i animacji, „Zapisz do gry” (`narzedzia/arkusze/`)          |
+| `klucz_ssh.bat`         | tworzy klucz SSH i kopiuje publiczny do schowka (do wklejenia czatowi)                                                                                                   |
 
 Ustawienia serwera (host, port SSH, katalog) są na górze `narzedzia/aktualizuj_serwer.ps1`.
 Przygotowanie serwera: `ZADANIE_battle_city_mikrus_dla_ChatGPT.md`, potem `ZADANIE_battle_city_uprawnienia_…` i `ZADANIE_battle_city_zabezpieczenia_…`.
@@ -203,6 +203,22 @@ bonusy, życia, punkty i czas gry. Pola `level` i `xp` czekają na przyszłe poz
   `data/gracze-statystyki.json` lokalnie albo do `PARTY_DATA_DIR` na serwerze.
 
 Profil drużyny (np. TankMonsters, XP i rekord) wybiera się osobno: „Drużyna” na TV i w MENU.
+
+### Gra lokalna na PC: własni gracze i dane
+
+- Gra lokalna (bez klucza) trzyma listę graczy w `data/gracze.json`. Na start to kopia
+  `config/gracze.json`; potem lista zmienia się tylko w grze.
+- Lobby → Ustawienia → **Gracze**: lista (← → logo), wybór gracza: nazwa, logo, usuwanie
+  (z potwierdzeniem), na końcu „+ Dodaj gracza”. Nazwę wpisuje się z klawiatury albo padem
+  z siatki liter (krzyżak + A, OK — zapisz, B — wróć). Zmiany tylko w lobby, gdy nikt nie gra.
+- Usunięty gracz znika z listy, ale jego statystyki zostają w pliku. Nowy gracz o tej samej
+  nazwie dostaje nowe `id` i zaczyna od zera.
+- Dane z serwera: `aktualizuj_serwer.bat` → 13 (albo `-PobierzDane`). Pobiera
+  `profile-postep.json` i `gracze-statystyki.json`, zatrzymuje lokalną grę, robi kopię
+  `data/kopie/<data>/` i podmienia pliki. To jednorazowa kopia: potem XP i statystyki lokalne
+  liczą się osobno od serwera. Na serwerze potrzebna jest komenda `battle-city-dane`
+  (`ZADANIE_battle_city_pobieranie_danych_dla_ChatGPT.md`).
+- Serwer z kluczem (Mikrus) list graczy z gry nie zmienia; tam dalej opcje 9–12.
 
 ## Stopnie graczy
 

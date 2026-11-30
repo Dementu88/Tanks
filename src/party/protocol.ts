@@ -78,6 +78,8 @@ export interface PartyRoomState {
   mateSlot?: number | null
   /** trwa symulator: towarzysz gra sam, bez XP, statystyk i rekordu */
   sim?: boolean
+  /** gra lokalna: graczy dodaje, zmienia i usuwa ekran (Ustawienia → Gracze) */
+  editPlayers?: boolean
   /** profil drużyny: postęp XP i rekord zapisują się sam */
   profile?: {
     name: string
@@ -150,8 +152,16 @@ export type PartyClientMessage =
    * w trakcie gry zmienia poziom grającego towarzysza od razu
    */
   | { t: 'mate'; delta: number }
+  /** lista graczy (tylko gra lokalna, tylko ekran, w lobby) */
+  | { t: 'roster'; op: RosterOp }
   /** tryb developera (tylko serwer lokalny / PARTY_DEV=1) */
   | { t: 'dev'; action: DevAction }
+
+export type RosterOp =
+  | { a: 'add'; name: string }
+  | { a: 'rename'; id: string; name: string }
+  | { a: 'logo'; id: string; logo: string }
+  | { a: 'remove'; id: string }
 
 /** polecenia trybu developera; slot = gracz (0 = Gracz 1) */
 export type DevAction =

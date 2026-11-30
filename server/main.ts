@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { setPlayerStatsTable, type PlayerLevelStats } from '../src/engine/tankStats'
 import { createPartyServer } from './party'
 import { fileStore, Profiles } from './profiles'
-import { PlayerBook, playersFileStore } from './players'
+import { PlayerBook, playersFileStore, rosterFileStore } from './players'
 import { GAMEPLAY } from '../src/engine/gameplayConfig'
 import { DEFAULT_XP_CONFIG } from '../src/engine/sessionXp'
 import { createControlLabRelay } from './controlLab'
@@ -148,9 +148,19 @@ const PROFILE_FILE = join(DATA_DIR, 'profile-postep.json')
  */
 const box = process.env.PARTY_BOX === '1'
 const profiles = box ? new Profiles() : new Profiles(undefined, fileStore(PROFILE_FILE))
+/**
+ * Gra lokalna (bez klucza): lista graczy w data/gracze.json, zmieniana z lobby. Na serwerze
+ * z kluczem lista zostaje w config/gracze.json (aktualizuj_serwer.bat, opcje 9–12).
+ */
+const roster = key == null ? rosterFileStore(join(DATA_DIR, 'gracze.json')) : null
 const players = box
   ? new PlayerBook()
-  : new PlayerBook(undefined, playersFileStore(join(DATA_DIR, 'gracze-statystyki.json')))
+  : new PlayerBook(
+      undefined,
+      playersFileStore(join(DATA_DIR, 'gracze-statystyki.json')),
+      undefined,
+      roster,
+    )
 
 const party = createPartyServer({
   key,

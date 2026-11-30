@@ -62,6 +62,17 @@ const KEY_COMMANDS: Record<string, PadCommand> = {
   KeyX: 'difficulty-up',
 }
 
+/** fokus w polu tekstowym: klawisze należą do pisania, nie do gry ani menu */
+export function isTypingTarget(target: EventTarget | null): boolean {
+  if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false
+  return (
+    target.isContentEditable ||
+    target.tagName === 'INPUT' ||
+    target.tagName === 'TEXTAREA' ||
+    target.tagName === 'SELECT'
+  )
+}
+
 /**
  * Strzałki / WASD jazda (z Shift tylko obrót), spacja / J ogień, Enter start, P / Esc pauza,
  * Q / E plansza, Z / X poziom trudności. Zwraca funkcję odpinającą.
@@ -81,6 +92,8 @@ export function attachKeyboard(
   }
   const onDown = (e: KeyboardEvent) => {
     shift = e.shiftKey
+    // pisanie w polu tekstowym (nazwa gracza) to nie sterowanie: WASD i spacja mają trafić do pola
+    if (isTypingTarget(e.target)) return
     const dir = KEY_DIRECTIONS[e.code]
     const command = KEY_COMMANDS[e.code]
     if (dir != null) {

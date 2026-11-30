@@ -2,7 +2,9 @@
 # (telewizor + pad obok siebie, pad z klawiatury).
 #   -BezBudowania   pomija budowanie (gdy nic nie zmieniales w kodzie)
 #   -Strona dev     zamiast #/test otwiera tryb developera (#/dev)
-param([switch]$BezBudowania, [ValidateSet('test', 'dev', 'pc')][string]$Strona = 'test', [switch]$BezOtwierania)
+#   -Okno           gra w osobnym oknie (Chrome / Edge w trybie aplikacji, bez paskow przegladarki)
+param([switch]$BezBudowania, [ValidateSet('test', 'dev', 'pc')][string]$Strona = 'test', [switch]$BezOtwierania,
+      [switch]$Okno)
 
 $ErrorActionPreference = 'Stop'
 $Port = 8090
@@ -50,8 +52,39 @@ for ($i = 0; $i -lt 50; $i++) {
 }
 
 if (-not $ready) { throw "Serwer nie uruchomil sie. Szczegoly: $logDir\local-server-error.log" }
-if (-not $BezOtwierania) { Start-Process "http://localhost:$Port/#/$Strona" }
+# okno gry: Chrome albo Edge jako aplikacja; osobny profil, wiec okno pamieta swoj rozmiar
+# i dzwiek gra od razu (bez klikania w strone)
+function ZnajdzPrzegladarke {
+    foreach ($exe in @('chrome.exe', 'msedge.exe')) {
+        foreach ($klucz in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\$exe",
+                             "HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths\$exe")) {
+            $sciezka = (Get-ItemProperty -Path $klucz -ErrorAction SilentlyContinue).'(default)'
+            if ($sciezka -and (Test-Path -LiteralPath $sciezka)) { return $sciezka }
+        }
+    }
+    foreach ($sciezka in @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+                           "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+                           "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe")) {
+        if (Test-Path -LiteralPath $sciezka) { return $sciezka }
+    }
+    return $null
+}
+
+$adres = "http://localhost:$Port/#/$Strona"
+$przegladarka = if ($Okno) { ZnajdzPrzegladarke } else { $null }
+if ($BezOtwierania) {
+    # tylko serwer
+} elseif ($przegladarka) {
+    $profil = Join-Path $env:LOCALAPPDATA 'TankiTankers\okno-gry'
+    Start-Process -FilePath $przegladarka -ArgumentList @(
+        "--app=$adres", "--user-data-dir=`"$profil`"", '--window-size=1600,900',
+        '--autoplay-policy=no-user-gesture-required', '--no-first-run', '--no-default-browser-check')
+} else {
+    if ($Okno) { Write-Host 'Nie ma Chrome ani Edge - otwieram w zwyklej przegladarce.' -ForegroundColor Yellow }
+    Start-Process $adres
+}
 $ip = (Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias 'Wi-Fi' -ErrorAction SilentlyContinue | Select-Object -First 1).IPAddress
 Write-Host ''
-Write-Host "Otwarte:     http://localhost:$Port/#/$Strona" -ForegroundColor Green
+Write-Host "Otwarte:     $adres" -ForegroundColor Green
+if ($Okno) { Write-Host 'Pelny ekran: F11. Postep i gracze: folder data' -ForegroundColor Green }
 if ($ip) { Write-Host "TV w domu:   http://${ip}:$Port/tv" -ForegroundColor Green }

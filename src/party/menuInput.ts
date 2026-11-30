@@ -1,4 +1,4 @@
-import { IDLE_INPUT, readGamepad, standardButtons, type PadInput } from './controls'
+import { IDLE_INPUT, isTypingTarget, readGamepad, standardButtons, type PadInput } from './controls'
 
 /**
  * Jedno wejście dla wszystkich menu (pad, klawiatura, pilot TV) — stałe znaczenie przycisków:
@@ -130,18 +130,8 @@ const MODAL_CODE_ACTIONS: Record<string, MenuAction> = {
   KeyD: 'right',
 }
 
-function typing(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  return (
-    target.isContentEditable ||
-    target.tagName === 'INPUT' ||
-    target.tagName === 'TEXTAREA' ||
-    target.tagName === 'SELECT'
-  )
-}
-
 function onKeyDown(e: KeyboardEvent): void {
-  if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || typing(e.target)) return
+  if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || isTypingTarget(e.target)) return
   const action = KEY_ACTIONS[e.key] ?? (menuActive() ? MODAL_CODE_ACTIONS[e.code] : undefined)
   if (action == null) return
   const moving = action !== 'accept' && action !== 'back'
