@@ -1,5 +1,5 @@
 import type { TankLevel } from '../src/engine/types'
-import { XP_TRAITS, type XpTrait } from '../src/engine/sessionXp'
+import { levelCap, XP_TRAITS, type XpTrait } from '../src/engine/sessionXp'
 import { rankIndex } from '../src/party/ranks'
 import { validPlayerName, type PlayerDef, type PlayerStats } from './players'
 import { NAME_PATTERN as TEAM_NAME, type ProfileRecord } from './profiles'
@@ -207,7 +207,7 @@ export function applyDelta(state: SyncState, d: SyncDelta, maxLevel: number): Sy
     t.earned = num(t.earned) + Math.max(0, num(td.earned))
     for (const trait of XP_TRAITS)
       t.levels[trait] = Math.min(
-        maxLevel,
+        levelCap(trait, maxLevel),
         num(t.levels[trait]) + Math.max(0, num(td.levels?.[trait])),
       )
     for (const mode of ['classic', 'random', 'wide'] as const)

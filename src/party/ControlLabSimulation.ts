@@ -73,7 +73,7 @@ export class ControlLabSimulation {
   impacts: LabImpact[] = []
   private bonuses: SessionBonuses = bonusesFor(
     { ...DEFAULT_XP_CONFIG, enabled: true },
-    { bullet: 0, shield: 0, ...DEFAULT_PREVIEW },
+    { bullet: 0, shield: 0, mate: 0, ...DEFAULT_PREVIEW },
   )
 
   constructor(obstacles: boolean, onEvent: (event: GameEvent) => void = () => {}) {
@@ -184,7 +184,7 @@ export class ControlLabSimulation {
       throw new RangeError('Nieprawidłowy poziom podglądu poligonu')
     this.bonuses = bonusesFor(
       { ...DEFAULT_XP_CONFIG, enabled: true },
-      { bullet: 0, shield: 0, ...preview },
+      { bullet: 0, shield: 0, mate: 0, ...preview },
     )
     this.scene.devSetRank(0, preview.rank)
     this.scene.refreshSessionBonuses()

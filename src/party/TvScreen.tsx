@@ -4,7 +4,7 @@ import qrcode from 'qrcode-generator'
 import audio, { VOLUME_LEVELS, type VolumeLevel } from '../audio/AudioManager'
 import VolumeControl from './VolumeControl'
 import { TvXp, XP_LABELS, xpBenefit } from './XpPanel'
-import { XP_TRAITS, xpCost, type XpState } from '../engine/sessionXp'
+import { traitMaxLevel, XP_TRAITS, xpCost, type XpState } from '../engine/sessionXp'
 import {
   FIELD_BLOCK_SIZE,
   SCREEN_HEIGHT,
@@ -44,6 +44,7 @@ import { SLOT_COLORS, useBodyClass } from './shared'
 import { rankProgress } from './ranks'
 import { exitAndroidApp, insideAndroidApp } from './androidPads'
 import { MATE_HEX, mateLabel } from './mate'
+import { PILOT_MAX_LEVEL } from '../engine/ai/pilot-skill'
 import PlayersEditor from './PlayersEditor'
 import './party.css'
 import './tvLobby.css'
@@ -328,7 +329,7 @@ function pauseOptions(room: PartyRoomState, xp: boolean, openXp: () => void) {
   // towarzysz gra w tej grze: poziom zmienia się od razu (symulator: patrzymy, jak sobie radzi)
   if (room.mateSlot != null && (room.mate ?? 0) > 0) {
     options.push({
-      label: `Towarzysz: ${mateLabel(room.mate)}`,
+      label: `Towarzysz: ${mateLabel(room.mate)}${(room.mateMax ?? PILOT_MAX_LEVEL) < PILOT_MAX_LEVEL ? ` (kupiony do LV ${room.mateMax})` : ''}`,
       step: (delta) => sendParty({ t: 'mate', delta }),
     })
   }
@@ -344,7 +345,7 @@ function pauseOptions(room: PartyRoomState, xp: boolean, openXp: () => void) {
  */
 function XpMenu({ xp, onBack }: { xp: XpState; onBack: () => void }) {
   const buy = (name: (typeof XP_TRAITS)[number]) => {
-    if (xp.levels[name] < xp.maxLevel && xp.bank >= xpCost(xp, name))
+    if (xp.levels[name] < traitMaxLevel(xp, name) && xp.bank >= xpCost(xp, name))
       sendParty({ t: 'xp-buy', trait: name })
   }
   const [trait, setTrait] = useMenuList(
@@ -358,7 +359,7 @@ function XpMenu({ xp, onBack }: { xp: XpState; onBack: () => void }) {
       <div className="tv-pause-xp">
         {XP_TRAITS.map((name, i) => {
           const level = xp.levels[name]
-          const max = level >= xp.maxLevel
+          const max = level >= traitMaxLevel(xp, name)
           return (
             <button
               key={name}
@@ -375,7 +376,7 @@ function XpMenu({ xp, onBack }: { xp: XpState; onBack: () => void }) {
                 {XP_LABELS[name]}
               </span>
               <span>
-                LV {level}/{xp.maxLevel} · {xpBenefit(xp, name, level)}
+                LV {level}/{traitMaxLevel(xp, name)} · {xpBenefit(xp, name, level)}
               </span>
               <span>{max ? 'MAKSIMUM' : `${xpCost(xp, name)} XP`}</span>
             </button>
@@ -820,6 +821,16 @@ function syncNote(sync: SyncStatus): string {
 }
 
 /** symulator: towarzysz włączony i żadnego gracza — START z ekranu puszcza go samego */
+/** towarzysza kupuje się w Rozwoju XP; bez graczy (symulator) wszystkie poziomy na próbę */
+function mateNote(room: PartyRoomState): string {
+  const max = room.mateMax ?? PILOT_MAX_LEVEL
+  if (room.xp?.config.enabled !== true) return 'czarny czołg, kropki = poziom; nie zdobywa XP'
+  if (room.pads.every((p) => !p))
+    return 'bez graczy: każdy poziom na próbę; z graczami — kupiony w Rozwój XP'
+  if (max <= 0) return 'najpierw kup w Rozwój XP'
+  return `kupiony do LV ${max} (więcej w Rozwój XP); nie zdobywa XP`
+}
+
 const canSimulate = (room: PartyRoomState) => (room.mate ?? 0) > 0 && room.pads.every((p) => !p)
 
 type SettingId =
@@ -1091,11 +1102,7 @@ function TvLobby({
                 />
               </Option>
             )}
-            <Option
-              name="Towarzysz NPC"
-              selected={settings.selected('mate')}
-              note="czarny czołg, kropki = poziom; nie zdobywa XP"
-            >
+            <Option name="Towarzysz NPC" selected={settings.selected('mate')} note={mateNote(room)}>
               <Arrow
                 dir="left"
                 label="Słabszy towarzysz"

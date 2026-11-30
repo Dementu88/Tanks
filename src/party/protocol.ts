@@ -74,6 +74,8 @@ export interface PartyRoomState {
   } | null)[]
   /** towarzysz NPC: 0 / brak = wyłączony, 1–5 = poziom pilota */
   mate?: number
+  /** najwyższy dostępny poziom: kupiony w Rozwoju XP (z graczami) albo 5 (symulator, gra bez XP) */
+  mateMax?: number
   /** slot, w którym gra (albo zagra) towarzysz; null = brak wolnego miejsca */
   mateSlot?: number | null
   /** trwa symulator: towarzysz gra sam, bez XP, statystyk i rekordu */

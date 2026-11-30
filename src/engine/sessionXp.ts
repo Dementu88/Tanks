@@ -1,8 +1,12 @@
 import type { GameEvent } from './events'
 import { CONFIGURED_XP, GAMEPLAY } from './gameplayConfig'
+import { PILOT_MAX_LEVEL } from './ai/pilot-skill'
 
-/** speed / fire / armor — od początku; bullet = szybsze pociski, shield = dłuższa tarcza po odrodzeniu */
-export const XP_TRAITS = ['speed', 'fire', 'armor', 'bullet', 'shield'] as const
+/**
+ * speed / fire / armor — od początku; bullet = szybsze pociski, shield = dłuższa tarcza po odrodzeniu;
+ * mate = towarzysz NPC (poziom pilota 1–5, kupowany jak każde ulepszenie)
+ */
+export const XP_TRAITS = ['speed', 'fire', 'armor', 'bullet', 'shield', 'mate'] as const
 export const XP_COST_MIN = 1
 export const XP_COST_MAX = 1000000
 export type XpTrait = (typeof XP_TRAITS)[number]
@@ -55,7 +59,7 @@ function withNewTraitDefaults(value: unknown): unknown {
     bulletPercent: 20,
     shieldMs: 1500,
     ...c,
-    costs: { bullet: 8000, shield: 12000, ...c.costs },
+    costs: { bullet: 8000, shield: 12000, mate: 3000, ...c.costs },
   }
 }
 export const DEFAULT_XP_CONFIG: XpConfig = (() => {
@@ -99,6 +103,12 @@ export function parseXpConfig(value: unknown): XpConfig | null {
     shieldMs: c.shieldMs,
   }
 }
+/** towarzysz ma własną skalę poziomów pilota (1–5), reszta — xp.maxLevel z configu */
+export const levelCap = (trait: XpTrait, maxLevel: number) =>
+  trait === 'mate' ? PILOT_MAX_LEVEL : maxLevel
+export const traitMaxLevel = (state: Pick<XpState, 'maxLevel'>, trait: XpTrait) =>
+  levelCap(trait, state.maxLevel)
+
 export const xpCost = (state: XpState, trait: XpTrait) =>
   state.config.costs[trait] * (state.levels[trait] + 1)
 
@@ -137,7 +147,8 @@ export class SessionXp {
     this.state.earned = count(s.earned) ?? this.state.earned
     for (const trait of XP_TRAITS) {
       const level = count(s.levels?.[trait])
-      if (level != null) this.state.levels[trait] = Math.min(level, this.state.maxLevel)
+      if (level != null)
+        this.state.levels[trait] = Math.min(level, traitMaxLevel(this.state, trait))
     }
   }
 
@@ -166,7 +177,8 @@ export class SessionXp {
     if (!XP_TRAITS.includes(trait as XpTrait) || !this.state.config.enabled) return false
     const key = trait as XpTrait
     const cost = xpCost(this.state, key)
-    if (this.state.levels[key] >= this.state.maxLevel || this.state.bank < cost) return false
+    if (this.state.levels[key] >= traitMaxLevel(this.state, key) || this.state.bank < cost)
+      return false
     this.state.bank -= cost
     this.state.levels[key]++
     return true

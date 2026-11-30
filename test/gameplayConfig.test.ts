@@ -59,7 +59,10 @@ it('konfiguracja odrzuca zły poziom, ujemny czas tarczy i XP powyżej limitu', 
   expect(() =>
     parseGameplayConfig({
       ...raw,
-      xp: { ...raw.xp, startLevels: { speed: 99, fire: 0, armor: 0, bullet: 0, shield: 0 } },
+      xp: {
+        ...raw.xp,
+        startLevels: { speed: 99, fire: 0, armor: 0, bullet: 0, shield: 0, mate: 0 },
+      },
     }),
   ).toThrow('startLevels.speed')
 })

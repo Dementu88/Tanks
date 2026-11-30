@@ -58,6 +58,10 @@ Każde menu działa tak samo (`src/party/menuInput.ts`):
   Weteran, Koks). Zmienia ekran albo Gracz 1 (`{ t: 'mate', delta }`). Towarzysz zajmuje pierwsze
   wolne miejsce, jest zawsze czarny, a kropki nad czołgiem pokazują poziom. Przy czterech graczach
   nie gra.
+- Towarzysza **kupuje się w Rozwoju XP** jak inne ulepszenia (`xp.costs.mate`, koszt rośnie z
+  poziomem). Każdy kupiony poziom to poziom pilota 1–5, niezależnie od `xp.maxLevel`. Z graczami da
+  się go ustawić najwyżej do kupionego poziomu (`mateMax` w stanie pokoju); bez graczy (symulator)
+  i przy wyłączonym XP — wszystkie poziomy.
 - To zwykły czołg gracza prowadzony przez pilota (`src/engine/ai/teammate-brain.ts`). Poziom to
   zestaw umiejętności pilota (`src/engine/ai/pilot-skill.ts`): czas reakcji, opóźnienie strzału,
   zestrzeliwanie pocisków, omijanie luf, znajdźki, pilnowanie orła, strzał z wyprzedzeniem.

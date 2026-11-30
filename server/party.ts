@@ -339,6 +339,29 @@ export function createPartyServer({
     return slot === -1 ? null : slot
   }
 
+  /**
+   * towarzysz kupowany w Rozwoju XP: gracze grają z nim najwyżej do kupionego poziomu;
+   * symulator (bez graczy) i gra bez XP — wszystkie poziomy
+   */
+  const mateLimit = (room: Room): number => {
+    const xp = profiles.xp.snapshot()
+    if (!xp.config.enabled) return PILOT_MAX_LEVEL
+    const humans = room.game != null ? !room.game.sim : room.pads.some((p) => p != null)
+    return humans ? xp.levels.mate : PILOT_MAX_LEVEL
+  }
+
+  const clampMate = (room: Room) => {
+    const playing = room.game?.mate ?? null
+    // grający towarzysz nie znika w trakcie gry
+    const next = Math.max(
+      playing != null ? PILOT_MIN_LEVEL : 0,
+      Math.min(room.mate, mateLimit(room)),
+    )
+    if (next === room.mate) return
+    room.mate = next
+    if (playing != null) room.game!.session.players[playing.player]!.pilotLevel = next
+  }
+
   const stateOf = (room: Room): PartyRoomState => ({
     code: room.code,
     pads: room.pads.map((p) => p != null),
@@ -356,6 +379,7 @@ export function createPartyServer({
     difficultyNames: DIFFICULTY_LEVELS.map((d) => d.nazwa),
     difficultyChooser: difficultyChooser(room),
     mate: room.mate,
+    mateMax: mateLimit(room),
     mateSlot: room.game != null ? (room.game.mate?.slot ?? null) : mateSlot(room),
     sim: room.game?.sim === true ? true : undefined,
     editPlayers: editPlayers || undefined,
@@ -390,6 +414,8 @@ export function createPartyServer({
   })
 
   const broadcastRoom = (room: Room) => {
+    // np. dołączył gracz, a towarzysz był ustawiony w symulatorze ponad kupiony poziom
+    clampMate(room)
     const text = JSON.stringify({ t: 'room', room: stateOf(room) } satisfies PartyServerMessage)
     for (const ws of room.tvs) send(ws, text)
     for (const pad of room.pads) send(pad?.ws, text)
@@ -397,6 +423,7 @@ export function createPartyServer({
 
   const startGame = (room: Room) => {
     if (room.game != null) return
+    clampMate(room)
     const playerOfSlot: (number | null)[] = room.pads.map(() => null)
     const players: PlayerConfig[] = []
     const cols = colsOf(room.stageIndex)
@@ -952,7 +979,7 @@ export function createPartyServer({
       // grającego towarzysza nie da się wyłączyć w trakcie gry, tylko zmienić mu poziom
       const min = playing != null ? PILOT_MIN_LEVEL : 0
       const next = Math.min(
-        PILOT_MAX_LEVEL,
+        mateLimit(room),
         Math.max(min, room.mate + (Number(msg.delta) < 0 ? -1 : 1)),
       )
       if (next === room.mate) return

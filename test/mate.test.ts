@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { createPartyServer, MATE_ID, type PartyServer } from '../server/party'
+import { Profiles } from '../server/profiles'
 import { pilotSkill } from '../src/engine/ai/pilot-skill'
 import type { GameEvent } from '../src/engine/events'
 import type { PartyRoomState } from '../src/party/protocol'
@@ -40,10 +41,14 @@ describe('towarzysz NPC', () => {
   let party: PartyServer
   let port: number
   let events: GameEvent[]
+  let profiles: Profiles
 
   beforeEach(async () => {
     events = []
-    party = createPartyServer({ box: true, onGameEvent: (e) => events.push(e) })
+    profiles = new Profiles(['TankMonsters'])
+    await profiles.ready
+    profiles.xp.configure({ ...profiles.xp.snapshot().config, enabled: true })
+    party = createPartyServer({ box: true, profiles, onGameEvent: (e) => events.push(e) })
     server = createServer((_req, res) => res.writeHead(404).end())
     server.on('upgrade', (req, socket, head) => {
       if (!party.handleUpgrade(req, socket, head)) socket.destroy()
@@ -118,9 +123,19 @@ describe('towarzysz NPC', () => {
     pad.send({ t: 'pad', code, device: 'telefon-1' })
     await tv.room((r) => r.pads[0] === true)
 
-    // pierwszy gracz też może włączyć towarzysza
+    // niekupiony: z graczem nie da się go włączyć
+    pad.send({ t: 'mate', delta: 1 })
+    await new Promise((r) => setTimeout(r, 100))
+    expect(await tv.room()).toMatchObject({ mate: 0, mateMax: 0 })
+
+    // kupiony za XP pierwszy poziom: pierwszy gracz też może włączyć towarzysza
+    profiles.xp.restore({ bank: 100_000 })
+    tv.send({ t: 'xp-buy', trait: 'mate' })
+    await tv.room((r) => r.mateMax === 1)
+    pad.send({ t: 'mate', delta: 1 })
     pad.send({ t: 'mate', delta: 1 })
     const lobby = await tv.room((r) => r.mate === 1)
+    expect(lobby.mateMax).toBe(1)
     expect(lobby.mateSlot).toBe(1)
 
     pad.send({ t: 'start' })
@@ -137,6 +152,41 @@ describe('towarzysz NPC', () => {
     expect(started?.type === 'stage_started' && started.playerIds).toEqual(['telefon-1', MATE_ID])
     tv.ws.close()
     pad.ws.close()
+  })
+})
+
+describe('towarzysz kupowany za XP', () => {
+  it('poziom ustawiony w symulatorze przycina się do kupionego, gdy dołączy gracz', async () => {
+    const profiles = new Profiles(['TankMonsters'])
+    await profiles.ready
+    profiles.xp.configure({ ...profiles.xp.snapshot().config, enabled: true })
+    profiles.xp.restore({ bank: 100_000 })
+    expect(profiles.xp.buy('mate')).toBe(true)
+    expect(profiles.xp.buy('mate')).toBe(true)
+    const party = createPartyServer({ box: true, profiles })
+    const server = createServer((_req, res) => res.writeHead(404).end())
+    server.on('upgrade', (req, socket, head) => {
+      if (!party.handleUpgrade(req, socket, head)) socket.destroy()
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as AddressInfo).port
+    try {
+      const tv = client(port)
+      await tv.opened
+      tv.send({ t: 'tv' })
+      const { code } = await tv.room()
+      for (let i = 0; i < 4; i += 1) tv.send({ t: 'mate', delta: 1 })
+      expect((await tv.room((r) => r.mate === 4)).mateMax).toBe(5)
+      const pad = client(port)
+      await pad.opened
+      pad.send({ t: 'pad', code, device: 'telefon-1' })
+      expect(await tv.room((r) => r.pads[0] === true)).toMatchObject({ mate: 2, mateMax: 2 })
+      tv.ws.close()
+      pad.ws.close()
+    } finally {
+      party.close()
+      await new Promise((resolve) => server.close(resolve))
+    }
   })
 })
 

@@ -59,7 +59,7 @@ describe('scalanie różnic', () => {
         T: {
           bank: 100,
           earned: 100,
-          levels: { speed: 0, fire: 0, armor: 0, bullet: 0, shield: 0 },
+          levels: { speed: 0, fire: 0, armor: 0, bullet: 0, shield: 0, mate: 0 },
           record: { classic: 3, random: 0, wide: 0 },
         },
       },

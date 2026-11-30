@@ -68,7 +68,14 @@ describe('wspólny XP sesji', () => {
     expect(xp.buy('speed')).toBe(true)
     expect(xp.buy('speed')).toBe(true)
     expect(xp.buy('speed')).toBe(false)
-    expect(xp.snapshot().levels).toEqual({ speed: 2, fire: 0, armor: 0, bullet: 0, shield: 0 })
+    expect(xp.snapshot().levels).toEqual({
+      speed: 2,
+      fire: 0,
+      armor: 0,
+      bullet: 0,
+      shield: 0,
+      mate: 0,
+    })
     xp.record(kill)
     expect(xp.buy('speed')).toBe(true)
     expect(xp.buy('speed')).toBe(false)
@@ -231,5 +238,25 @@ describe('nowe ulepszenia XP: szybsze pociski i dłuższa tarcza', () => {
     // zakup nie dokłada tarczy żywemu czołgowi — dopiero odrodzenie
     expect(tank.helmetDuration).toBeLessThanOrEqual(helmet)
     expect(xp.bonuses().extraShieldMs).toBe(DEFAULT_XP_CONFIG.shieldMs)
+  })
+})
+
+describe('towarzysz NPC jako ulepszenie XP', () => {
+  it('ma własny limit poziomów 1–5 (niezależnie od xp.maxLevel) i rosnący koszt', () => {
+    const xp = new SessionXp()
+    xp.configure({ ...xp.snapshot().config, enabled: true })
+    xp.restore({ bank: 10_000_000 })
+    expect(xp.snapshot().levels.mate).toBe(0)
+    const costs: number[] = []
+    for (let i = 0; i < 5; i += 1) {
+      costs.push(xpCost(xp.snapshot(), 'mate'))
+      expect(xp.buy('mate')).toBe(true)
+    }
+    expect(xp.buy('mate')).toBe(false)
+    expect(xp.snapshot().levels.mate).toBe(5)
+    expect(costs).toEqual(costs.map((_, i) => costs[0]! * (i + 1)))
+    // zapis ponad limit przycina się do 5
+    xp.restore({ levels: { mate: 9 } })
+    expect(xp.snapshot().levels.mate).toBe(5)
   })
 })

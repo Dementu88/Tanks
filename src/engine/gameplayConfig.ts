@@ -44,6 +44,13 @@ export function parseGameplayConfig(value: typeof raw) {
       // nowsze cechy: brak w starym pliku = 0
       bullet: integer(value.xp.startLevels.bullet ?? 0, 0, xpMaxLevel, 'xp.startLevels.bullet'),
       shield: integer(value.xp.startLevels.shield ?? 0, 0, xpMaxLevel, 'xp.startLevels.shield'),
+      // towarzysz NPC: poziomy pilota 1–5 (0 = niekupiony)
+      mate: integer(
+        (value.xp.startLevels as { mate?: unknown }).mate ?? 0,
+        0,
+        5,
+        'xp.startLevels.mate',
+      ),
     },
   }
 }
