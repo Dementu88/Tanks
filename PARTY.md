@@ -79,7 +79,8 @@ Każde menu działa tak samo (`src/party/menuInput.ts`):
   - smycz dla słabszych poziomów (przy bazie albo przy graczu): towarzysz przy bazie ściąga ogień
     na orła;
   - osłona gracza: wrogowie przy graczu dostają pierwszeństwo, a wygranych jest mniej.
-- Wrogowie zabici przez towarzysza nie dają XP drużyny; nie ma on profilu ani statystyk.
+- Wrogowie zabici przez towarzysza dają XP drużyny tak samo jak zabici przez gracza. Towarzysz
+  nie ma profilu ani statystyk.
 - **Symulator**: towarzysz włączony i żadnego gracza → „Puść towarzysza samego”. Gra sam od
   wybranej planszy, nic się nie zapisuje (XP, statystyki, rekord). Pauza: Esc / B / Wstecz; w menu
   pauzy lewo / prawo zmienia jego poziom od razu.

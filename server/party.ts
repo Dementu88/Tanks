@@ -478,9 +478,9 @@ export function createPartyServer({
       events: {
         emit: (event) => {
           if (sim) return
-          // XP zdobywają gracze: wrogowie zabici przez towarzysza go nie dają
-          const byMate = event.type === 'bot_killed' && event.playerId === MATE_ID
-          if (!byMate && profiles.xp.record(event)) {
+          // wrogowie zabici przez towarzysza też dają XP drużyny: inaczej mocny towarzysz,
+          // który zabija więcej niż gracze, obniżałby zarobek drużyny
+          if (profiles.xp.record(event)) {
             profiles.changed()
             broadcastRoom(room)
           }
