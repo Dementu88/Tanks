@@ -158,7 +158,15 @@ interface Room {
   lastResult: LanResult | null
   emptySince: number | null
   /** ustawienia trybu developera (przeżywają restart i zmianę planszy) */
-  dev: { speed: number; botsOff: boolean; frozen: boolean; god: boolean[]; debug: boolean }
+  dev: {
+    speed: number
+    botsOff: boolean
+    frozen: boolean
+    god: boolean[]
+    debug: boolean
+    /** towarzysz ustawiony z panelu dev: wszystkie poziomy, bez limitu kupionych za XP */
+    mate: boolean
+  }
   /** scena, do której ostatnio zastosowano ustawienia dev */
   devScene: unknown
 }
@@ -319,6 +327,7 @@ export function createPartyServer({
         frozen: false,
         god: new Array<boolean>(PAD_SLOTS).fill(false),
         debug: false,
+        mate: false,
       },
       devScene: null,
     }
@@ -345,7 +354,7 @@ export function createPartyServer({
    */
   const mateLimit = (room: Room): number => {
     const xp = profiles.xp.snapshot()
-    if (!xp.config.enabled) return PILOT_MAX_LEVEL
+    if (!xp.config.enabled || room.dev.mate) return PILOT_MAX_LEVEL
     const humans = room.game != null ? !room.game.sim : room.pads.some((p) => p != null)
     return humans ? xp.levels.mate : PILOT_MAX_LEVEL
   }
@@ -693,6 +702,17 @@ export function createPartyServer({
     startGame(room)
   }
 
+  const devMate = (room: Room): DevState['mate'] => {
+    const game = room.game
+    const p = game?.mate != null ? game.session.scene?.devPlayers()[game.mate.player] : null
+    return {
+      level: room.mate,
+      inGame: game?.mate != null,
+      lives: p?.lives ?? 0,
+      alive: p?.alive ?? false,
+    }
+  }
+
   const devState = (room: Room | undefined): DevState | null => {
     if (room == null) return null
     const game = room.game
@@ -709,6 +729,7 @@ export function createPartyServer({
       botsOff: room.dev.botsOff,
       frozen: room.dev.frozen,
       debug: room.dev.debug,
+      mate: devMate(room),
       players: room.pads.map((pad, slot) => {
         const index = game?.playerOfSlot[slot] ?? null
         const p = index == null ? null : scenePlayers[index]
@@ -827,6 +848,17 @@ export function createPartyServer({
       case 'debug':
         room.dev.debug = action.on === true
         return
+      case 'mate': {
+        room.dev.mate = true
+        const playing = room.game?.mate ?? null
+        // grający towarzysz zmienia poziom od razu, ale nie znika w trakcie gry
+        const min = playing != null ? PILOT_MIN_LEVEL : 0
+        room.mate = Math.min(PILOT_MAX_LEVEL, Math.max(min, Math.round(Number(action.level) || 0)))
+        if (playing != null) room.game!.session.players[playing.player]!.pilotLevel = room.mate
+        else if (room.game != null && room.mate > 0) reply(true, 'Towarzysz dołączy po restarcie')
+        broadcastRoom(room)
+        return
+      }
       case 'speed':
         room.dev.speed = Math.min(4, Math.max(0.1, Number(action.value) || 1))
         return

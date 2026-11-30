@@ -207,6 +207,8 @@ export type DevAction =
   | { a: 'speed'; value: number }
   /** „pokaż zaawansowane”: trasy i cele AI na ekranie gry */
   | { a: 'debug'; on: boolean }
+  /** poziom towarzysza 0–5 bez limitu kupionych; w trakcie gry zmienia się od razu */
+  | { a: 'mate'; level: number }
 
 export interface DevPlayerState {
   slot: number
@@ -233,6 +235,8 @@ export interface DevState {
   frozen: boolean
   /** podgląd tras AI włączony */
   debug: boolean
+  /** towarzysz: level 0 = wyłączony */
+  mate: { level: number; inGame: boolean; lives: number; alive: boolean }
   players: DevPlayerState[]
 }
 

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { PILOT_MAX_LEVEL } from '../engine/ai/pilot-skill'
 import { MAX_RANK, STAT_LIMITS, type PlayerLevelStats } from '../engine/tankStats'
 import type { PowerUpName, TankColor, TankLevel } from '../engine/types'
 import { assetUrl, framePaths, loadManifest } from '../render/customSprites'
 import { drawTank } from '../render/sprites/tank'
 import { socketUrl } from './client'
+import { mateLabel } from './mate'
 import type { DevAction, DevPlayerState, DevState, PartyServerMessage } from './protocol'
 import { useBodyClass } from './shared'
 import './party.css'
@@ -25,6 +27,7 @@ export default function DevScreen() {
   const base = `${location.pathname}${location.search}`
 
   useForwardKeys(gameRef)
+  useMateKey(gameRef, dev)
 
   return (
     <div className="dev">
@@ -155,6 +158,50 @@ function useForwardKeys(ref: RefObject<HTMLIFrameElement | null>) {
   }, [ref])
 }
 
+/**
+ * ` — następny poziom towarzysza, Shift+` — poprzedni. Działa też, gdy gra (ramka) ma fokus:
+ * wtedy klawisz trafia do okna ramki, nie panelu.
+ */
+function useMateKey(ref: RefObject<HTMLIFrameElement | null>, dev: DevConnection) {
+  const devRef = useRef(dev)
+  devRef.current = dev
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const backquote = e.code === 'Backquote' || e.key === '`' || e.key === '~'
+      if (!backquote || e.repeat) return
+      const target = e.target instanceof Element ? e.target : null
+      if (target?.closest('input, select, textarea') != null) return
+      const { state, send } = devRef.current
+      if (state == null) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      send({ a: 'mate', level: nextMateLevel(state, e.shiftKey ? -1 : 1) })
+    }
+    let game: Window | null = null
+    const attach = () => {
+      game?.removeEventListener('keydown', onKey, true)
+      game = ref.current?.contentWindow ?? null
+      game?.addEventListener('keydown', onKey, true)
+    }
+    const frame = ref.current
+    attach()
+    frame?.addEventListener('load', attach)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      frame?.removeEventListener('load', attach)
+      game?.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [ref])
+}
+
+/** w kółko 1–5; poza grą też 0 (wyłączony), bo grającego towarzysza nie da się wyłączyć */
+function nextMateLevel(state: DevState, step: number): number {
+  const min = state.mate.inGame ? 1 : 0
+  const count = PILOT_MAX_LEVEL - min + 1
+  return min + ((((state.mate.level - min + step) % count) + count) % count)
+}
+
 function Btn({
   children,
   onClick,
@@ -277,6 +324,35 @@ function ControlPanel({ dev, onLevel }: { dev: DevConnection; onLevel: (l: numbe
             Bez nowych wrogów
           </Btn>
         </div>
+      </section>
+
+      <section className="dev-section">
+        <h3>
+          Towarzysz{' '}
+          <small>
+            {s.mate.level === 0
+              ? 'wyłączony'
+              : !s.mate.inGame
+                ? `${mateLabel(s.mate.level)} · ${s.playing ? 'od restartu' : 'czeka na start'}`
+                : `${mateLabel(s.mate.level)} · ${s.mate.alive ? 'życia' : 'zniszczony · życia'} ${s.mate.lives}`}
+          </small>
+        </h3>
+        <div className="dev-row">
+          {Array.from({ length: PILOT_MAX_LEVEL + 1 }, (_, i) => i).map((l) => (
+            <Btn
+              key={l}
+              on={s.mate.level === l}
+              onClick={() => send({ a: 'mate', level: l })}
+              title={l === 0 ? 'bez towarzysza' : mateLabel(l)}
+            >
+              {l === 0 ? 'Brak' : `LV${l}`}
+            </Btn>
+          ))}
+        </div>
+        <p className="dev-note">
+          ` następny poziom, Shift+` poprzedni. W grze zmiana działa od razu; włączenie lub
+          wyłączenie — od restartu. Wszystkie poziomy, bez limitu kupionych za XP.
+        </p>
       </section>
 
       {s.players.map((p) => (
