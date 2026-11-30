@@ -1,9 +1,10 @@
-import { BLOCK_SIZE, FIELD_WIDTH } from '../constants'
+import { BLOCK_SIZE, BULLET_SIZE, FIELD_WIDTH, TANK_SIZE } from '../constants'
 import type PowerUp from '../entities/PowerUp'
 import type Tank from '../entities/Tank'
 import type TerrainMap from '../map/TerrainMap'
 import { getDirectionInfo, testCollide } from '../physics/geometry'
 import type { Direction, Input, Point } from '../types'
+import { bulletSpeed, moveSpeed } from '../values'
 import type { AIContext, TankController } from './controller'
 import {
   BRICK_LAYER_COST,
@@ -15,7 +16,8 @@ import {
 } from './dig-path'
 import { defenseRoutes } from './defense'
 import { RelativePosition } from './env'
-import { scanLane, shouldDig } from './lane'
+import { BULLET_OFFSET, scanLane, shouldDig, type LaneScan } from './lane'
+import { pilotSkill, type PilotSkill } from './pilot-skill'
 import type { DebugTankInfo } from '../debug'
 import PathFollower from './path-follower'
 import { eagleReachSteps, eagleReachTime } from './eagle-threat'
@@ -29,7 +31,6 @@ import {
 } from './self-defense'
 import { N, NR, spotToTankPos } from './spots'
 
-const REPLAN_INTERVAL = 300
 /** bot 这么久（ms）以内能走到打得到老鹰的位置，就优先打它 */
 const EAGLE_THREAT_TIME = 4000
 /** 打穿砖去打 bot 时，bot 不能太远，否则子弹多半打空 */
@@ -54,6 +55,10 @@ const AVOID_DURATION = 2000
 const STALL_LIMIT = 1500
 const BAN_DURATION = 5000
 const BAN_RADIUS = 2
+/** strzał z wyprzedzeniem tylko do wrogów bliżej niż tyle — dalej zdążą skręcić */
+const LEAD_RANGE = 7 * BLOCK_SIZE
+/** pocisk musi wejść w przewidywany czołg co najmniej tyle px od krawędzi */
+const LEAD_MARGIN = 3
 
 const DIRECTIONS: Direction[] = ['up', 'down', 'left', 'right']
 
@@ -117,6 +122,14 @@ function sidePenalty(pos: Point, side: number): number {
  */
 export default class TeammateBrain implements TankController {
   private readonly follower = new PathFollower()
+  private skill: PilotSkill = pilotSkill()
+  /** od ilu ms wróg stoi na linii strzału (poziomy z opóźnionym spustem) */
+  private aimTime = 0
+
+  /** poziom umiejętności 1–5; można zmieniać w trakcie gry (symulator) */
+  setLevel(level: number | undefined): void {
+    this.skill = pilotSkill(level)
+  }
 
   /** tryb developera: trasa autopilota (tylko do rysowania) */
   debug(): Pick<DebugTankInfo, 'mode' | 'goal' | 'path' | 'dig' | 'aim'> {
@@ -155,13 +168,14 @@ export default class TeammateBrain implements TankController {
     this.watchStall(tank, ctx, delta)
     this.digging = false
     this.holding = false
-    const threat = tank.helmetDuration > 0 ? null : incomingBullet(tank, ctx)
+    const skill = this.skill
+    const threat = tank.helmetDuration > 0 || !skill.counter ? null : incomingBullet(tank, ctx)
     const counter = threat == null ? null : counterFire(tank, ctx, threat)
     if (counter != null) {
       this.countering = true
       return counter.move
     }
-    const evade = tank.helmetDuration > 0 ? undefined : avoidAim(tank, ctx)
+    const evade = tank.helmetDuration > 0 || !skill.evade ? undefined : avoidAim(tank, ctx)
     if (evade !== undefined) {
       this.evading = true
       return evade
@@ -174,7 +188,7 @@ export default class TeammateBrain implements TankController {
     }
     this.replanTimer -= delta
     if (this.replanTimer <= 0) {
-      this.replanTimer = REPLAN_INTERVAL
+      this.replanTimer = skill.replanMs
       this.plan(tank, ctx)
     }
     if (this.following) {
@@ -183,7 +197,11 @@ export default class TeammateBrain implements TankController {
         this.digging = true
         return null
       }
-      if (this.follower.advancing(tank) != null && stepsIntoBullet(tank, ctx)) {
+      if (
+        skill.watchBullets &&
+        this.follower.advancing(tank) != null &&
+        stepsIntoBullet(tank, ctx)
+      ) {
         // 同打砖：不交给 PathFollower，免得停下来被当成受阻
         this.holding = true
         return null
@@ -191,7 +209,9 @@ export default class TeammateBrain implements TankController {
       const heading = this.follower.heading()
       // 等它开过火、转开或者走开再过去；老鹰告急时不等
       const hold =
-        heading == null || this.eagleThreatened ? undefined : holdBeforeAim(tank, ctx, heading)
+        heading == null || this.eagleThreatened || !skill.evade
+          ? undefined
+          : holdBeforeAim(tank, ctx, heading)
       if (hold === undefined) {
         this.aimWait = 0
       } else if (this.aimWait < MAX_AIM_WAIT) {
@@ -218,13 +238,46 @@ export default class TeammateBrain implements TankController {
     return null
   }
 
-  fire(tank: Tank, ctx: AIContext): boolean {
+  fire(tank: Tank, ctx: AIContext, delta = 0): boolean {
     if (this.digging || this.countering) {
       // 打砖时子弹一出膛就打到砖，对射时要的是抵消来弹，前面是谁都不要紧
       return true
     }
-    const { hit, bricks } = scanLane(ctx.map, ctx.tanks, tank, tank, tank.direction)
-    return hit.kind === 'bot' && (bricks === 0 || hit.distance <= MAX_FIRE_THROUGH_BRICK)
+    const lane = scanLane(ctx.map, ctx.tanks, tank, tank, tank.direction)
+    const { hit, bricks } = lane
+    const onTarget = hit.kind === 'bot' && (bricks === 0 || hit.distance <= MAX_FIRE_THROUGH_BRICK)
+    if (this.skill.aimDelayMs > 0) {
+      // słabszy pilot naciska spust z opóźnieniem — wróg, który tylko przejeżdża, zdąży uciec
+      this.aimTime = onTarget ? this.aimTime + delta : 0
+      return onTarget && this.aimTime >= this.skill.aimDelayMs
+    }
+    return onTarget || (this.skill.lead && this.leadShot(tank, ctx, lane))
+  }
+
+  /**
+   * Wróg jedzie w poprzek mojej lufy i jeszcze na niej nie jest: strzał teraz trafi go tam,
+   * gdzie będzie, gdy doleci pocisk (zakładamy, że nie skręci — stąd limit odległości).
+   */
+  private leadShot(tank: Tank, ctx: AIContext, lane: LaneScan): boolean {
+    if (lane.bricks > 0) return false
+    const { axis, delta: sign } = getDirectionInfo(tank.direction)
+    const cross = axis === 'x' ? 'y' : 'x'
+    const bullet = tank[cross] + BULLET_OFFSET
+    const speed = bulletSpeed(tank)
+    for (const bot of ctx.tanks) {
+      if (bot.side !== 'bot' || !bot.alive || !bot.moving) continue
+      const heading = getDirectionInfo(bot.direction)
+      if (heading.axis === axis) continue
+      const ahead =
+        sign > 0 ? bot[axis] - (tank[axis] + TANK_SIZE) : tank[axis] - (bot[axis] + TANK_SIZE)
+      // tor musi być wolny aż do wroga (stal, orzeł i kolega po drodze odpadają)
+      if (ahead <= 0 || ahead > LEAD_RANGE || lane.hit.distance < ahead) continue
+      const at = bot[cross] + heading.delta * moveSpeed(bot) * (ahead / speed)
+      if (bullet + BULLET_SIZE > at + LEAD_MARGIN && bullet < at + TANK_SIZE - LEAD_MARGIN) {
+        return true
+      }
+    }
+    return false
   }
 
   /** 被 bot、队友或打不到的砖堵住时 PathFollower 会一直重试同一条路，这里负责换目标 */
@@ -306,8 +359,11 @@ export default class TeammateBrain implements TankController {
 
   private chooseGoal(tank: Tank, ctx: AIContext, start: number): Goal | null {
     const avoid = (t: number) => (this.avoided.get(t) ?? -Infinity) > ctx.time
-    const exposure = exposureCosts(ctx)
-    const dig = digDistances(ctx.map, start, { avoid, extraCost: (t) => exposure[t] })
+    const exposure = this.skill.exposure ? exposureCosts(ctx) : null
+    const dig = digDistances(ctx.map, start, {
+      avoid,
+      extraCost: (t) => (exposure == null ? 0 : exposure[t]),
+    })
     const side = this.side(tank, ctx)
     const open = (goal: Goal | null): goal is Goal =>
       goal != null && (this.banned.get(goal.spot) ?? -Infinity) <= ctx.time
@@ -315,7 +371,7 @@ export default class TeammateBrain implements TankController {
     let goals = [
       ...this.shootingGoals(tank, ctx, start, dig, side),
       ...this.powerUpGoals(tank, ctx, dig),
-      ...(side === 0 ? this.defenseGoals(ctx, dig, start) : []),
+      ...(side === 0 && this.skill.guardEagle ? this.defenseGoals(ctx, dig, start) : []),
     ].filter(open)
     if (goals.length === 0) {
       goals = this.guardGoals(ctx, dig, side).filter(open)
@@ -337,7 +393,7 @@ export default class TeammateBrain implements TankController {
     const others = ctx.tanks.filter((t) => t !== tank && t.alive)
     const reach = eagleReachSteps(ctx)
     const dangerous = (bot: Tank) => eagleReachTime(bot, reach) <= EAGLE_THREAT_TIME
-    this.eagleThreatened = bots.some(dangerous)
+    this.eagleThreatened = this.skill.guardEagle && bots.some(dangerous)
     const goals: Goal[] = []
     for (let t = 0; t < N * NR && bots.length > 0; t += 1) {
       if (graph.dist[t] === Infinity) continue
@@ -354,7 +410,7 @@ export default class TeammateBrain implements TankController {
           if (hit.kind !== 'bot' || (bricks > 0 && hit.distance > MAX_FIRE_THROUGH_BRICK)) {
             continue
           }
-          const bonus = dangerous(bot) ? DANGER_BONUS : 0
+          const bonus = this.skill.guardEagle && dangerous(bot) ? DANGER_BONUS : 0
           const cost = graph.dist[t] + sidePenalty(pos, side) + bricks * BRICK_LAYER_COST - bonus
           goals.push({ spot: t, face, cost, graph })
         }
@@ -364,7 +420,7 @@ export default class TeammateBrain implements TankController {
   }
 
   private powerUpGoals(tank: Tank, ctx: AIContext, graph: DigGraph): Goal[] {
-    const powerUps = ctx.powerUps.filter((p) => !p.dead)
+    const powerUps = this.skill.powerUps ? ctx.powerUps.filter((p) => !p.dead) : []
     if (powerUps.length === 0) {
       return []
     }

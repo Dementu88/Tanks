@@ -478,8 +478,25 @@ body.party .tt .xp-lobby-button > button::before {
   outline: 2px solid var(--tt-zolty);
   outline-offset: 0.3vh;
 }
-/* podpowiedź nie rozpycha kolumny ustawień: szerokość wyznaczają wiersze */
-.tt-ustawienia .tt-wskazowka {
+/* podpowiedź i opisy nie rozpychają kolumny ustawień: szerokość wyznaczają wiersze */
+.tt-ustawienia .tt-wskazowka,
+.tt-ustawienia .tt-opcja small {
   width: 0;
   min-width: 100%;
+}
+
+/* ===== towarzysz NPC na liście graczy: kropki = poziom pilota ===== */
+.tt-npc .tt-nazwa {
+  color: var(--tt-tekst);
+}
+.tt-kropki {
+  display: inline-flex;
+  gap: 0.5vh;
+  margin-right: 1vh;
+  vertical-align: middle;
+}
+.tt-kropki i {
+  width: 1.1vh;
+  height: 1.1vh;
+  background: var(--tt-zolty);
 }

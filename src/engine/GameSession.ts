@@ -51,9 +51,17 @@ export interface PlayerState {
   idleTime: number
   /** 本关开战后按过键没有：没按过时空闲 AUTOPILOT_START 就托管，按过之后是 AUTOPILOT_IDLE */
   touchedThisStage: boolean
+  /** towarzysz NPC: czołg gracza zawsze prowadzony przez pilota, nikt go nie przejmuje */
+  npc?: boolean
+  /** poziom umiejętności pilota 1–5 (pilot-skill.ts); można zmieniać w trakcie gry */
+  pilotLevel?: number
 }
 
-export type PlayerConfig = Pick<PlayerState, 'control' | 'color' | 'spawnPos'> & { id?: string }
+export type PlayerConfig = Pick<PlayerState, 'control' | 'color' | 'spawnPos'> & {
+  id?: string
+  npc?: boolean
+  pilotLevel?: number
+}
 
 /** 开局时确定、整局不变的选项；GameSession 原样传给每一关的 BattleScene */
 export interface SessionOptions {
@@ -114,9 +122,10 @@ export default class GameSession {
       score: 0,
       reservedTankLevel: null,
       reservedRank: null,
-      pilot: 'human',
+      pilot: config.npc === true ? 'autopilot' : 'human',
       idleTime: 0,
       touchedThisStage: false,
+      npc: config.npc === true,
     }))
   }
 
@@ -221,6 +230,7 @@ export default class GameSession {
     const scene = this.scene
     const counting = this.phase === 'playing' && scene != null && scene.status === 'playing'
     this.players.forEach((player, i) => {
+      if (player.npc === true) return
       if (input.touched(player.control) || input.held(player.control)) {
         player.pilot = 'human'
         player.idleTime = 0

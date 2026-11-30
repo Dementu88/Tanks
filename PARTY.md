@@ -52,6 +52,24 @@ Każde menu działa tak samo (`src/party/menuInput.ts`):
 - Nowe menu: lista pozycji przez `useMenuList` (`src/party/useMenu.ts`), a nowe ustawienie lobby
   to nowy wiersz w `useLobbySettings` (`TvScreen.tsx`). Otwarte menu zabiera graczom sterowanie.
 
+### Towarzysz NPC i symulator
+
+- Lobby → Ustawienia → **Towarzysz NPC**: Wyłączony albo poziom 1–5 (Rekrut, Szeregowy, Kapral,
+  Weteran, Koks). Zmienia ekran albo Gracz 1 (`{ t: 'mate', delta }`). Towarzysz zajmuje pierwsze
+  wolne miejsce, jest zawsze czarny, a kropki nad czołgiem pokazują poziom. Przy czterech graczach
+  nie gra.
+- To zwykły czołg gracza prowadzony przez pilota (`src/engine/ai/teammate-brain.ts`). Poziom to
+  zestaw umiejętności pilota (`src/engine/ai/pilot-skill.ts`): czas reakcji, opóźnienie strzału,
+  zestrzeliwanie pocisków, omijanie luf, znajdźki, pilnowanie orła, strzał z wyprzedzeniem.
+  Poziom 4 to pilot z oryginału. Czołg ma te same statystyki i bonusy XP co gracze.
+- Wrogowie zabici przez towarzysza nie dają XP drużyny; nie ma on profilu ani statystyk.
+- **Symulator**: towarzysz włączony i żadnego gracza → „Puść towarzysza samego”. Gra sam od
+  wybranej planszy, nic się nie zapisuje (XP, statystyki, rekord). Pauza: Esc / B / Wstecz; w menu
+  pauzy lewo / prawo zmienia jego poziom od razu.
+- Pomiar poziomów bez ekranu: `PILOT_ARENA=1 pnpm vitest run test/pilot-arena.test.ts`
+  (`ARENA_SEED_FROM`, `ARENA_SEEDS`, `PILOT_STAGES`, `PILOT_LEVELS`, `PILOT_TRY`). Solo, plansze 1–8,
+  64 gry na poziom: ok. 6 / 22 / 36 / 56 / 67% wygranych.
+
 ## Programy (dwuklik)
 
 | plik                    | co robi                                                                                                                                                         |

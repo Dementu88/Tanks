@@ -43,6 +43,7 @@ import './ranks.css'
 import { SLOT_COLORS, useBodyClass } from './shared'
 import { rankProgress } from './ranks'
 import { exitAndroidApp, insideAndroidApp } from './androidPads'
+import { MATE_HEX, mateLabel } from './mate'
 import './party.css'
 import './tvLobby.css'
 
@@ -98,18 +99,18 @@ export default function TvScreen({
 
   // aplikacja na TV box (offline i online): Wstecz na pilocie (Esc) w trakcie gry włącza pauzę —
   // klawiatura tam nie gra
-  const boxPlaying =
-    (room?.box === true || insideAndroidApp()) && room?.playing === true && !room.paused
-  useEffect(() => {
-    if (!boxPlaying) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.preventDefault()
+  // W symulatorze (towarzysz gra sam) nie ma gracza, który mógłby wcisnąć START, więc pauzę
+  // włącza też „wstecz” z klawiatury i pada.
+  const sim = room?.sim === true
+  const screenPause =
+    (room?.box === true || insideAndroidApp() || sim) && room?.playing === true && !room.paused
+  useMenuInput(
+    (action, source) => {
+      if (action !== 'back' || (source.kind === 'pad' && !sim)) return false
       sendParty({ t: 'pause' })
-    }
-    document.addEventListener('keydown', onKey, true)
-    return () => document.removeEventListener('keydown', onKey, true)
-  }, [boxPlaying])
+    },
+    { modal: false, enabled: screenPause },
+  )
 
   // zakładka w TV pamięta pokój, więc po odświeżeniu telefony nie muszą skanować od nowa
   useEffect(() => {
@@ -319,11 +320,18 @@ function useFitScale(width: number, height: number, bottom = 0): number {
 }
 
 /** pozycje menu pauzy; „Wyjdź z gry” tylko w aplikacji na TV box */
-function pauseOptions(xp: boolean, openXp: () => void) {
-  const options: { label: string; run: () => void }[] = [
+function pauseOptions(room: PartyRoomState, xp: boolean, openXp: () => void) {
+  const options: { label: string; run?: () => void; step?: (delta: -1 | 1) => void }[] = [
     { label: 'Graj dalej', run: () => sendParty({ t: 'pause' }) },
   ]
-  if (xp) options.push({ label: 'Rozwój XP', run: openXp })
+  // towarzysz gra w tej grze: poziom zmienia się od razu (symulator: patrzymy, jak sobie radzi)
+  if (room.mateSlot != null && (room.mate ?? 0) > 0) {
+    options.push({
+      label: `Towarzysz: ${mateLabel(room.mate)}`,
+      step: (delta) => sendParty({ t: 'mate', delta }),
+    })
+  }
+  if (xp && room.sim !== true) options.push({ label: 'Rozwój XP', run: openXp })
   options.push({ label: 'Koniec gry', run: () => sendParty({ t: 'quit' }) })
   if (exitAndroidApp != null) options.push({ label: 'Wyjdź z gry', run: exitAndroidApp })
   return options
@@ -385,31 +393,34 @@ function XpMenu({ xp, onBack }: { xp: XpState; onBack: () => void }) {
 function TvPauseMenu({ room }: { room: PartyRoomState }) {
   const xp = room.xp?.config.enabled === true ? room.xp : null
   const [xpOpen, setXpOpen] = useState(false)
-  const options = pauseOptions(xp != null, () => setXpOpen(true))
+  const options = pauseOptions(room, xp != null, () => setXpOpen(true))
   const [choice, setChoice] = useMenuList(options, { onBack: () => sendParty({ t: 'pause' }) })
 
   if (xpOpen && xp != null) return <XpMenu xp={xp} onBack={() => setXpOpen(false)} />
 
   return (
     <div className="tv-pause" role="dialog" aria-label="Pauza">
-      <p className="tv-pause-title">PAUZA</p>
+      <p className="tv-pause-title">{room.sim === true ? 'SYMULATOR' : 'PAUZA'}</p>
       <div className="tv-pause-buttons">
         {options.map((o, i) => (
           <button
-            key={o.label}
+            key={o.step != null ? 'mate' : o.label}
             type="button"
             className={`tv-toggle${i === choice ? ' on' : ''}`}
             onMouseEnter={() => setChoice(i)}
             onClick={(e) => {
-              o.run()
+              if (o.run != null) o.run()
+              else o.step?.(1)
               e.currentTarget.blur()
             }}
           >
-            {i === choice ? `> ${o.label} <` : o.label}
+            {o.step != null ? `‹ ${o.label} ›` : i === choice ? `> ${o.label} <` : o.label}
           </button>
         ))}
       </div>
-      <p className="tv-pause-keys">{menuHint()} · START — graj dalej</p>
+      <p className="tv-pause-keys">
+        {menuHint({ values: options.some((o) => o.step != null) })} · START — graj dalej
+      </p>
     </div>
   )
 }
@@ -686,6 +697,30 @@ function TvPlayerRow({
   const canStep = local != null && local.slot != null
   // TV box: bez awatarów i osobistych poziomów
   const box = room.box === true
+  const mate = room.mate ?? 0
+  if (!on && mate > 0 && room.mateSlot === slot) {
+    return (
+      <div className="tt-gracz tt-npc" style={{ ['--kolor' as string]: MATE_HEX }}>
+        <div className="tt-kolor">
+          <ArrowSpace />
+          <TankGlyph />
+          <ArrowSpace />
+        </div>
+        <div className="tt-opis">
+          <span className="tt-nazwa">Towarzysz NPC</span>
+          <span className="tt-szczegoly">
+            <span className="tt-kropki" aria-hidden="true">
+              {Array.from({ length: mate }, (_, i) => (
+                <i key={i} />
+              ))}
+            </span>
+            <b>{mateLabel(mate)}</b> · steruje komputer
+          </span>
+        </div>
+        <div className="tt-zmiana" />
+      </div>
+    )
+  }
   return (
     <div className={`tt-gracz${on ? '' : ' tt-wolny'}`} style={{ ['--kolor' as string]: hex }}>
       <div className="tt-kolor">
@@ -766,7 +801,19 @@ function Option({
 /** klawisz w stopce */
 const Key = ({ k }: { k: string }) => <kbd>{k}</kbd>
 
-type SettingId = 'stage' | 'difficulty' | 'team' | 'record' | 'keyboard' | 'volume' | 'xp'
+/** symulator: towarzysz włączony i żadnego gracza — START z ekranu puszcza go samego */
+const canSimulate = (room: PartyRoomState) => (room.mate ?? 0) > 0 && room.pads.every((p) => !p)
+
+type SettingId =
+  | 'stage'
+  | 'difficulty'
+  | 'team'
+  | 'record'
+  | 'mate'
+  | 'sim'
+  | 'keyboard'
+  | 'volume'
+  | 'xp'
 
 /**
  * Ustawienia lobby jako menu: A / ✕ / OK otwiera (kursor staje na pierwszym wierszu), góra / dół
@@ -795,6 +842,8 @@ function useLobbySettings(
         rows.push({ id: 'record', run: () => sendParty({ t: 'from-record', on }) })
       }
     }
+    rows.push({ id: 'mate', step: (delta) => sendParty({ t: 'mate', delta }) })
+    if (canSimulate(room)) rows.push({ id: 'sim', run: () => sendParty({ t: 'start' }) })
     if (!room.box && !insideAndroidApp())
       rows.push({ id: 'keyboard', step: () => onKeyboard(!keyboardOn) })
     rows.push({
@@ -1007,6 +1056,41 @@ function TvLobby({
                   label="Następna drużyna"
                   onClick={() => sendParty({ t: 'profile', delta: 1 })}
                 />
+              </Option>
+            )}
+            <Option
+              name="Towarzysz NPC"
+              selected={settings.selected('mate')}
+              note="czarny czołg, kropki = poziom; nie zdobywa XP"
+            >
+              <Arrow
+                dir="left"
+                label="Słabszy towarzysz"
+                onClick={() => sendParty({ t: 'mate', delta: -1 })}
+              />
+              <span className="tt-wartosc">{mateLabel(room.mate)}</span>
+              <Arrow
+                dir="right"
+                label="Mocniejszy towarzysz"
+                onClick={() => sendParty({ t: 'mate', delta: 1 })}
+              />
+            </Option>
+            {canSimulate(room) && (
+              <Option
+                name="Symulator"
+                selected={settings.selected('sim')}
+                note="gra sam na wybranej planszy; nic się nie zapisuje"
+              >
+                <button
+                  type="button"
+                  className="tt-btn"
+                  onClick={(e) => {
+                    sendParty({ t: 'start' })
+                    e.currentTarget.blur()
+                  }}
+                >
+                  Puść towarzysza samego
+                </button>
               </Option>
             )}
             {!room.box && (

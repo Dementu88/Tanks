@@ -15,6 +15,7 @@ import { Profiles, type RecordMode } from './profiles'
 import { PlayerBook } from './players'
 import { GAMEPLAY } from '../src/engine/gameplayConfig'
 import GameSession, { type PlayerConfig } from '../src/engine/GameSession'
+import { PILOT_MAX_LEVEL, PILOT_MIN_LEVEL } from '../src/engine/ai/pilot-skill'
 import type { StatisticsView } from '../src/engine/StatisticsAnimation'
 import type { GameEvent } from '../src/engine/events'
 import {
@@ -91,6 +92,9 @@ const slotLook = (
   spawnPos: playerSpawns(cols)[slot],
 })
 
+/** identyfikator towarzysza NPC w zdarzeniach gry — nie jest profilem gracza */
+export const MATE_ID = 'npc-towarzysz'
+
 /** szerokość planszy dla wyboru w lobby */
 const colsOf = (stageIndex: number) =>
   stageIndex === WIDE_STAGE ? WIDE_FIELD_COLS : FIELD_BLOCK_SIZE
@@ -119,6 +123,10 @@ interface RunningGame {
   encoder: SceneEncoder
   sounds: SoundName[]
   playerOfSlot: (number | null)[]
+  /** slot i numer gracza towarzysza NPC w tej grze; null = gra bez niego */
+  mate: { slot: number; player: number } | null
+  /** symulator: towarzysz gra sam — bez XP, statystyk i rekordu */
+  sim: boolean
   accumulator: number
   lastTime: number
   ticks: number
@@ -142,6 +150,8 @@ interface Room {
   /** losowe plansze: start od rekordu profilu (true) albo od początku */
   fromRecord: boolean
   game: RunningGame | null
+  /** towarzysz NPC: 0 = wyłączony, 1–5 = poziom pilota */
+  mate: number
   paused: boolean
   lastResult: LanResult | null
   emptySince: number | null
@@ -267,6 +277,7 @@ export function createPartyServer({
       game: null,
       paused: false,
       lastResult: null,
+      mate: 0,
       emptySince: null,
       dev: {
         speed: 1,
@@ -287,6 +298,13 @@ export function createPartyServer({
     return slot === -1 ? null : slot
   }
 
+  /** towarzysz zajmuje pierwsze wolne miejsce; przy komplecie graczy nie gra */
+  const mateSlot = (room: Room): number | null => {
+    if (room.mate <= 0) return null
+    const slot = room.pads.findIndex((p) => p == null)
+    return slot === -1 ? null : slot
+  }
+
   const stateOf = (room: Room): PartyRoomState => ({
     code: room.code,
     pads: room.pads.map((p) => p != null),
@@ -303,6 +321,9 @@ export function createPartyServer({
     difficulty: room.difficulty,
     difficultyNames: DIFFICULTY_LEVELS.map((d) => d.nazwa),
     difficultyChooser: difficultyChooser(room),
+    mate: room.mate,
+    mateSlot: room.game != null ? (room.game.mate?.slot ?? null) : mateSlot(room),
+    sim: room.game?.sim === true ? true : undefined,
     xp: profiles.xp.snapshot(),
     players: book.defs.map((d) => ({
       id: d.id,
@@ -354,7 +375,22 @@ export function createPartyServer({
         ...slotLook(slot, cols, pad.color),
       })
     })
+    const humans = players.length
+    const npcSlot = mateSlot(room)
+    const mate = npcSlot == null ? null : { slot: npcSlot, player: players.length }
+    if (npcSlot != null) {
+      players.push({
+        id: MATE_ID,
+        control: PAD_CONTROLS[npcSlot],
+        color: 'black',
+        spawnPos: playerSpawns(cols)[npcSlot],
+        npc: true,
+        pilotLevel: room.mate,
+      })
+    }
     if (players.length === 0) return
+    // sam towarzysz = symulator: oglądamy, jak sobie radzi; nic się nie zapisuje
+    const sim = humans === 0
     book.gameEnded()
     book.gameStarted(players.map((p) => p.id).filter((id) => book.has(id)))
     const sounds: SoundName[] = []
@@ -378,7 +414,10 @@ export function createPartyServer({
       sessionBonuses: () => profiles.xp.bonuses(),
       events: {
         emit: (event) => {
-          if (profiles.xp.record(event)) {
+          if (sim) return
+          // XP zdobywają gracze: wrogowie zabici przez towarzysza go nie dają
+          const byMate = event.type === 'bot_killed' && event.playerId === MATE_ID
+          if (!byMate && profiles.xp.record(event)) {
             profiles.changed()
             broadcastRoom(room)
           }
@@ -400,6 +439,8 @@ export function createPartyServer({
       encoder: new SceneEncoder(),
       sounds,
       playerOfSlot,
+      mate,
+      sim,
       accumulator: 0,
       lastTime: performance.now(),
       ticks: 0,
@@ -492,7 +533,8 @@ export function createPartyServer({
     }
     const s = game.session
     // rekord profilu: najdalsza plansza w tym trybie
-    if (profiles.reached(modeOf(game.random ? -1 : 0, game.cols), s.stageIndex)) broadcastRoom(room)
+    if (!game.sim && profiles.reached(modeOf(game.random ? -1 : 0, game.cols), s.stageIndex))
+      broadcastRoom(room)
     if (s.phase === 'ended') {
       // koniec gry (przegrana albo wszystkie plansze): następna gra od pierwszej planszy;
       // „Start od rekordu” można znów włączyć w lobby
@@ -853,6 +895,29 @@ export function createPartyServer({
     if (room.tvs.has(ws) && (msg.t === 'pause' || msg.t === 'quit')) {
       if (msg.t === 'pause') togglePause(room)
       else if (room.game != null) stopGame(room, null)
+      return
+    }
+    if (msg.t === 'mate') {
+      // jak plansza i poziom: wspólny ekran albo pierwszy gracz
+      const manager =
+        room.tvs.has(ws) || (pad != null && room.pads.indexOf(pad) === difficultyChooser(room))
+      if (!manager) return
+      const playing = room.game?.mate ?? null
+      // grającego towarzysza nie da się wyłączyć w trakcie gry, tylko zmienić mu poziom
+      const min = playing != null ? PILOT_MIN_LEVEL : 0
+      const next = Math.min(
+        PILOT_MAX_LEVEL,
+        Math.max(min, room.mate + (Number(msg.delta) < 0 ? -1 : 1)),
+      )
+      if (next === room.mate) return
+      room.mate = next
+      if (playing != null) room.game!.session.players[playing.player]!.pilotLevel = next
+      broadcastRoom(room)
+      return
+    }
+    // sam ekran może wystartować grę: z włączonym towarzyszem i bez graczy to symulator
+    if (room.tvs.has(ws) && msg.t === 'start') {
+      startGame(room)
       return
     }
     if (room.tvs.has(ws) && room.game == null && (msg.t === 'stage' || msg.t === 'difficulty')) {

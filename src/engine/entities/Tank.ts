@@ -16,6 +16,8 @@ export interface TankInit {
   withPowerUp?: boolean
   /** poziom czołgu gracza 1–5 (gwiazdki); wrogowie 0 */
   rank?: number
+  /** kropki nad czołgiem: poziom pilota-towarzysza (0 = brak) */
+  dots?: number
 }
 
 /**
@@ -58,6 +60,8 @@ export default class Tank {
   visible = true
   /** 该 bot 是否携带道具（被击中时掉落） */
   withPowerUp = false
+  /** kropki nad czołgiem: poziom pilota-towarzysza (0 = brak) */
+  dots: number
   /** 进入战场的场景时间（出生闪烁结束时），bot 变色动画以此为起点 */
   bornAt = 0
 
@@ -76,6 +80,7 @@ export default class Tank {
     this.helmetDuration = init.helmetDuration ?? 0
     this.withPowerUp = init.withPowerUp ?? false
     this.rank = init.rank ?? 0
+    this.dots = init.dots ?? 0
   }
 
   rect(): Rect {

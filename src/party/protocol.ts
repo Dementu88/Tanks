@@ -72,6 +72,12 @@ export interface PartyRoomState {
     kills: number
     deaths: number
   } | null)[]
+  /** towarzysz NPC: 0 / brak = wyłączony, 1–5 = poziom pilota */
+  mate?: number
+  /** slot, w którym gra (albo zagra) towarzysz; null = brak wolnego miejsca */
+  mateSlot?: number | null
+  /** trwa symulator: towarzysz gra sam, bez XP, statystyk i rekordu */
+  sim?: boolean
   /** profil drużyny: postęp XP i rekord zapisują się sam */
   profile?: {
     name: string
@@ -139,6 +145,11 @@ export type PartyClientMessage =
   | { t: 'quit' }
   /** lobby: kolor czołgu (kolejny wolny w górę / w dół) */
   | { t: 'color'; delta: number }
+  /**
+   * towarzysz NPC: poziom w dół / w górę (0 = wyłączony) — ekran albo pierwszy gracz;
+   * w trakcie gry zmienia poziom grającego towarzysza od razu
+   */
+  | { t: 'mate'; delta: number }
   /** tryb developera (tylko serwer lokalny / PARTY_DEV=1) */
   | { t: 'dev'; action: DevAction }
 

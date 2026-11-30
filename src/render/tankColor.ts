@@ -48,6 +48,8 @@ export function tankColor(
   time: number,
 ): TankColor {
   if (tank.side === 'player') {
+    // towarzysz NPC jest czarny zawsze — nie miga kolorami pancerza jak gracze
+    if (tank.color === 'black') return 'black'
     const armor = ARMOR_COLORS[Math.min(4, tank.hp)]
     if (armor != null) return pickColor(armor, time - tank.bornAt)
     return tank.color

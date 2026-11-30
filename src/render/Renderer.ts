@@ -41,6 +41,7 @@ export type TankView = Pick<
   | 'side'
   | 'level'
   | 'rank'
+  | 'dots'
   | 'color'
   | 'hp'
   | 'maxHp'
@@ -267,13 +268,15 @@ export default class Renderer {
         entry.sprite.scale.set((TANK_SIZE / texture.width) * playerStats(tank.rank).spriteScale)
         const color = tankColor(tank, time)
         entry.sprite.tint =
-          tank.hp <= 1
-            ? 0xffffff
-            : color === 'green'
-              ? 0x72e58b
-              : color === 'yellow'
-                ? 0xffda72
-                : 0xc8dcf4
+          color === 'black'
+            ? 0x5a5a5a
+            : tank.hp <= 1
+              ? 0xffffff
+              : color === 'green'
+                ? 0x72e58b
+                : color === 'yellow'
+                  ? 0xffda72
+                  : 0xc8dcf4
       } else {
         const shape: 0 | 1 = tank.moving
           ? ((Math.floor((time % TIRE_SHAPE_PERIOD) / 80) === 0 ? 0 : 1) as 0 | 1)
@@ -296,9 +299,19 @@ export default class Renderer {
           purple: 0xc88aff,
           silver: 0xdddddd,
           red: 0xff5555,
+          black: 0xb8b8b8,
         }[tank.color]
         entry.armor.rect(tank.x, tank.y - 3, TANK_SIZE, 2).fill(0x27313a)
         entry.armor.rect(tank.x, tank.y - 3, (TANK_SIZE * tank.hp) / tank.maxHp, 2).fill(identity)
+      }
+      if (tank.dots > 0 && tank.visible) {
+        // poziom pilota-towarzysza: rząd kropek nad czołgiem (nad paskiem pancerza, jeśli jest)
+        const y = tank.y - (tank.maxHp > 1 ? 6 : 3)
+        const width = tank.dots * 2 + (tank.dots - 1)
+        const left = tank.x + (TANK_SIZE - width) / 2
+        for (let i = 0; i < tank.dots; i += 1) {
+          entry.armor.rect(left + i * 3, y, 2, 2).fill(0xffe14a)
+        }
       }
     }
     for (const [id, entry] of this.tankSprites) {

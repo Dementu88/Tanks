@@ -37,6 +37,7 @@ import { testCollide, type Rect } from './physics/geometry'
 import BotBrain from './ai/bot-brain'
 import type { AIContext, TankController, TankIntent } from './ai/controller'
 import TeammateBrain from './ai/teammate-brain'
+import { clampPilotLevel, PILOT_DEFAULT_LEVEL } from './ai/pilot-skill'
 import { buildSpots, type Spot } from './ai/spots'
 import { updateBullets, type BulletTankHit } from './systems/bullet'
 import { updateAnimations } from './systems/animation'
@@ -74,7 +75,7 @@ interface PlayerSlot {
   /** >0：等待复活计时（爆炸播完才开始出生） */
   respawnTimer: number
   /** 托管时驾驶坦克的 AI；交还或换了一辆坦克时丢弃 */
-  brain: TankController | null
+  brain: TeammateBrain | null
 }
 
 /**
@@ -258,6 +259,7 @@ export default class BattleScene {
       y: state.spawnPos.y,
       hp: 1,
       helmetDuration: SPAWN_HELMET_DURATION,
+      dots: state.npc === true ? clampPilotLevel(state.pilotLevel ?? PILOT_DEFAULT_LEVEL) : 0,
     })
     this.applySessionBonuses(tank)
     // XP „Tarcza”: dłuższa ochrona tylko przy odrodzeniu, nie przy zakupie
@@ -557,6 +559,11 @@ export default class BattleScene {
       return keyboardController(input, slot.state.control)
     }
     slot.brain ??= new TeammateBrain()
+    slot.brain.setLevel(slot.state.pilotLevel)
+    // poziom towarzysza można zmienić w trakcie gry — kropki idą za nim
+    if (slot.state.npc === true && slot.tank != null) {
+      slot.tank.dots = clampPilotLevel(slot.state.pilotLevel ?? PILOT_DEFAULT_LEVEL)
+    }
     return slot.brain
   }
 

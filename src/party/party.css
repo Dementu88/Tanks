@@ -1170,7 +1170,10 @@ body.party-pad {
 }
 .tv-pause-buttons {
   display: flex;
-  gap: 2vh;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1.2vh;
+  min-width: 44vh;
 }
 /* napisy w jednej linii: zaznaczenie „> … <” nie łamie przycisku */
 .tv-pause-buttons .tv-toggle {

@@ -31,12 +31,12 @@ import type { BattleView } from '../ui/BattleOverlay'
 
 const SIDES: TankSide[] = ['player', 'bot']
 // nowe kolory tylko na końcu — indeksy starych muszą zostać takie same
-const COLORS: TankColor[] = ['yellow', 'green', 'silver', 'red', 'blue', 'purple']
+const COLORS: TankColor[] = ['yellow', 'green', 'silver', 'red', 'blue', 'purple', 'black']
 const DIRECTIONS: Direction[] = ['up', 'right', 'down', 'left']
 
 /**
  * [id, side, level, color, direction, x, y, flags, hp, bornAt, rank]；枚举取下标，flags 见 TANK_FLAG；
- * rank — poziom czołgu gracza 1–5 (0 dla wrogów)
+ * rank — poziom czołgu gracza 1–5 (0 dla wrogów); potem maxHp i dots (kropki poziomu pilota NPC)
  */
 export type TankTuple = [
   number,
@@ -50,6 +50,7 @@ export type TankTuple = [
   number,
   number,
   number,
+  number?,
   number?,
 ]
 export type BulletTuple = [id: number, x: number, y: number]
@@ -173,6 +174,7 @@ export class SceneEncoder {
             Math.round(t.bornAt),
             t.rank,
             t.maxHp,
+            t.dots,
           ],
         ),
       bullets: scene.bullets.map((b) => [b.bulletId, r2(b.x), r2(b.y)]),
@@ -267,7 +269,7 @@ export class SceneMirror {
     map.eagleBroken = frame.eagleBroken === 1
     this.time = frame.time
     this.tanks = frame.tanks.map(
-      ([tankId, side, level, color, direction, x, y, flags, hp, bornAt, rank, maxHp]) => ({
+      ([tankId, side, level, color, direction, x, y, flags, hp, bornAt, rank, maxHp, dots]) => ({
         tankId,
         alive: true,
         side: SIDES[side],
@@ -285,6 +287,7 @@ export class SceneMirror {
         maxHp: maxHp ?? hp,
         bornAt,
         rank: rank ?? 0,
+        dots: dots ?? 0,
       }),
     )
     this.bullets = frame.bullets.map(([bulletId, x, y]) => ({ bulletId, x, y }))

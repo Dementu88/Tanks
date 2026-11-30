@@ -44,6 +44,8 @@ export const TANK_COLOR_SCHEMES: Record<TankColor, { a: string; b: string; c: st
   // gracze 3 i 4 — w tym samym stylu: jasny / główny / ciemny odcień
   blue: { a: '#BDE4FF', b: '#2F78E8', c: '#0B2E7A' },
   purple: { a: '#F4C6FF', b: '#B43AD6', c: '#4E0A63' },
+  // towarzysz NPC: czarny, ale z jasnym rantem — tło planszy też jest czarne
+  black: { a: '#B8B8B8', b: '#4A4A4A', c: '#1C1C1C' },
 }
 
 /** 击杀坦克得分 */
