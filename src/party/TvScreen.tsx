@@ -35,7 +35,7 @@ import { attachKeyboard, watchGamepads, type PadCommand, type PadInput } from '.
 import { createMenuGuard, menuActive, type MenuSource } from './menuInput'
 import { menuHint, useMenuInput, useMenuList, type MenuItem } from './useMenu'
 import { LocalPad, type LocalPadState } from './localPad'
-import { WIDE_STAGE, type PartyRoomState } from './protocol'
+import { WIDE_STAGE, type PartyRoomState, type SyncStatus } from './protocol'
 import { hasRecordStart, recordStage } from './profileView'
 import { ProfileLogo } from './PlayerProfile'
 import { PromotionToast, RankCircle } from './RankBadge'
@@ -802,6 +802,23 @@ function Option({
 /** klawisz w stopce */
 const Key = ({ k }: { k: string }) => <kbd>{k}</kbd>
 
+/** stan synchronizacji z serwerem rodzinnym w jednym zdaniu */
+function syncNote(sync: SyncStatus): string {
+  const time = (iso: string) => {
+    const d = new Date(iso)
+    const hm = d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })
+    return d.toDateString() === new Date().toDateString()
+      ? hm
+      : `${d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'numeric' })} ${hm}`
+  }
+  const last = sync.lastOk != null ? `ostatnio ${time(sync.lastOk)}` : 'jeszcze ani razu'
+  if (sync.running) return `wysyłam postęp na serwer rodzinny · ${last}`
+  if (sync.problem != null)
+    return `${sync.problem} — spróbuję sam za kilka minut · ${last}${sync.waiting ? ' · postęp czeka' : ''}`
+  if (sync.lastOk == null) return 'pierwsza synchronizacja weźmie postęp z serwera rodzinnego'
+  return `zsynchronizowano ${time(sync.lastOk)}${sync.waiting ? ' · nowy postęp czeka na wysłanie' : ''}`
+}
+
 /** symulator: towarzysz włączony i żadnego gracza — START z ekranu puszcza go samego */
 const canSimulate = (room: PartyRoomState) => (room.mate ?? 0) > 0 && room.pads.every((p) => !p)
 
@@ -816,6 +833,7 @@ type SettingId =
   | 'volume'
   | 'xp'
   | 'players'
+  | 'sync'
 
 /**
  * Ustawienia lobby jako menu: A / ✕ / OK otwiera (kursor staje na pierwszym wierszu), góra / dół
@@ -861,6 +879,7 @@ function useLobbySettings(
     })
     if (room.xp?.config.enabled === true) rows.push({ id: 'xp', run: () => setXpOpen(true) })
     if (room.editPlayers === true) rows.push({ id: 'players', run: () => setPlayersOpen(true) })
+    if (room.sync != null) rows.push({ id: 'sync', run: () => sendParty({ t: 'sync' }) })
   }
 
   // ustawienia zmienia ekran (pilot, klawiatura, która nie gra) i pierwszy gracz — jak skróty L1 / △
@@ -1155,6 +1174,25 @@ function TvLobby({
                   }}
                 >
                   Ulepszenia drużyny
+                </button>
+              </Option>
+            )}
+            {room.sync != null && (
+              <Option
+                name="Synchronizacja"
+                selected={settings.selected('sync')}
+                note={syncNote(room.sync)}
+              >
+                <button
+                  type="button"
+                  className="tt-btn"
+                  disabled={room.sync.running}
+                  onClick={(e) => {
+                    sendParty({ t: 'sync' })
+                    e.currentTarget.blur()
+                  }}
+                >
+                  {room.sync.running ? 'Wysyłam…' : 'Teraz'}
                 </button>
               </Option>
             )}

@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import profileConfig from '../config/profile.json'
 import { SessionXp, type XpState } from '../src/engine/sessionXp'
+import type { SyncTeam } from './sync'
 
 /**
  * Profile drużyny (np. „TankMonsters”). Każdy ma własne XP z bonusami i rekord — najdalszą
@@ -144,6 +145,40 @@ export class Profiles {
     record[mode] = stageIndex
     this.changed()
     return true
+  }
+
+  /** pula, ulepszenia i rekord każdej drużyny do synchronizacji (server/sync.ts) */
+  exportSync(): Record<string, SyncTeam> {
+    const out: Record<string, SyncTeam> = {}
+    for (const name of this.names) {
+      const entry = this.entries.get(name)!
+      const xp = entry.xp.snapshot()
+      out[name] = {
+        bank: xp.bank,
+        earned: xp.earned,
+        levels: { ...xp.levels },
+        record: { ...entry.record },
+      }
+    }
+    return out
+  }
+
+  /** stan po synchronizacji; drużyny spoza listy dochodzą (ustawienia XP zostają lokalne) */
+  importSync(teams: Record<string, SyncTeam>): void {
+    for (const [name, team] of Object.entries(teams)) {
+      if (!NAME_PATTERN.test(name) || team == null) continue
+      if (!this.entries.has(name)) {
+        this.names.push(name)
+        this.entries.set(name, this.fresh())
+      }
+      const entry = this.entries.get(name)!
+      entry.xp.restore({ bank: team.bank, earned: team.earned, levels: team.levels })
+      for (const mode of ['classic', 'random', 'wide'] as const) {
+        const v = team.record?.[mode]
+        if (typeof v === 'number' && Number.isInteger(v) && v >= 0) entry.record[mode] = v
+      }
+    }
+    this.changed()
   }
 
   /** coś się zmieniło (XP, bonusy, rekord) — zapis za chwilę */

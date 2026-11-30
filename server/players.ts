@@ -183,6 +183,21 @@ export function playersFileStore(path: string): PlayersStore {
 const count = (v: unknown) =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0
 
+/** statystyki z pliku albo z synchronizacji: złe pola = 0, nieznane logo pominięte */
+function readStats(saved: Partial<PlayerStats>): PlayerStats {
+  const s = emptyStats()
+  for (const key of Object.keys(s) as (keyof PlayerStats)[]) {
+    if (key === 'kills') {
+      for (const level of Object.keys(s.kills) as TankLevel[])
+        s.kills[level] = count(saved.kills?.[level])
+    } else if (key !== 'logo') {
+      ;(s as unknown as Record<string, number>)[key] = count(saved[key])
+    }
+  }
+  if (typeof saved.logo === 'string' && LOGO_IDS.includes(saved.logo)) s.logo = saved.logo
+  return s
+}
+
 export class PlayerBook {
   private list: PlayerDef[]
   private readonly stats = new Map<string, PlayerStats>()
@@ -210,11 +225,6 @@ export class PlayerBook {
     return this.list
   }
 
-  /** gracze dodawani, zmieniani i usuwani z gry (tylko z plikiem listy) */
-  get editable(): boolean {
-    return this.roster != null
-  }
-
   private async loadAll(): Promise<void> {
     const saved = await this.roster?.load().catch(() => null)
     if (saved != null) {
@@ -226,19 +236,40 @@ export class PlayerBook {
     if (data == null) return
     for (const [id, saved] of Object.entries(data.players)) {
       // statystyki usuniętego z configu gracza zostają w pliku, ale nie są pokazywane
-      const s = this.stats.get(id)
-      if (s == null || saved == null) continue
-      for (const key of Object.keys(s) as (keyof PlayerStats)[]) {
-        if (key === 'kills') {
-          for (const level of Object.keys(s.kills) as TankLevel[])
-            s.kills[level] = count(saved.kills?.[level])
-        } else if (key !== 'logo') {
-          ;(s as unknown as Record<string, number>)[key] = count(saved[key])
-        }
-      }
-      if (typeof saved.logo === 'string' && LOGO_IDS.includes(saved.logo)) s.logo = saved.logo
+      if (this.stats.has(id) && saved != null) this.stats.set(id, readStats(saved))
     }
     this.retained = data.players
+  }
+
+  /** lista i statystyki do synchronizacji (server/sync.ts) */
+  exportSync(): { roster: PlayerDef[]; stats: Record<string, PlayerStats> } {
+    const stats: Record<string, PlayerStats> = {}
+    for (const d of this.list) stats[d.id] = this.statsOf(d.id)!
+    return { roster: this.list.map((d) => ({ ...d, logo: this.logoOf(d.id) })), stats }
+  }
+
+  /** stan po synchronizacji zastępuje bieżący; zniknięci gracze trafiają do pliku jak usunięci */
+  importSync(state: { roster: PlayerDef[]; stats: Record<string, PlayerStats> }): void {
+    const roster = parseRoster({
+      gracze: state.roster.map((d) => ({ id: d.id, nazwa: d.name, logo: d.logo })),
+    })
+    const keep = new Set(roster.map((d) => d.id))
+    const now = new Date().toISOString()
+    for (const [id, s] of this.stats) {
+      if (!keep.has(id)) this.retained[id] = { ...s, kills: { ...s.kills }, updatedAt: now }
+    }
+    this.stats.clear()
+    for (const d of roster) {
+      const saved = Object.prototype.hasOwnProperty.call(state.stats, d.id)
+        ? state.stats[d.id]
+        : undefined
+      const s = saved == null ? emptyStats() : readStats(saved)
+      s.logo = d.logo
+      this.stats.set(d.id, s)
+    }
+    this.list = roster
+    this.rosterChanged()
+    this.changed()
   }
 
   /** wpisy z pliku, których nie ma w configu — zapisujemy je dalej, żeby nic nie przepadło */
@@ -255,7 +286,7 @@ export class PlayerBook {
   /** nowy gracz; null = zła albo zajęta nazwa */
   addPlayer(name: unknown): PlayerDef | null {
     const clean = this.freeName(name, null)
-    if (!this.editable || clean == null) return null
+    if (clean == null) return null
     // id usuniętych graczy zostają zajęte: ich statystyki są w pliku i nie przejdą na nowego
     const id = playerIdFor(clean, [...this.stats.keys(), ...Object.keys(this.retained)])
     const usedLogos = new Set(this.list.map((d) => this.logoOf(d.id)))
@@ -271,7 +302,7 @@ export class PlayerBook {
   renamePlayer(id: string, name: unknown): boolean {
     const def = this.def(id)
     const clean = this.freeName(name, id)
-    if (!this.editable || def == null || clean == null) return false
+    if (def == null || clean == null) return false
     def.name = clean
     this.rosterChanged()
     return true
@@ -280,7 +311,7 @@ export class PlayerBook {
   /** usuwa z listy; statystyki zostają w pliku (pod tym samym id) */
   removePlayer(id: string): boolean {
     const s = this.stats.get(id)
-    if (!this.editable || s == null) return false
+    if (s == null) return false
     this.list = this.list.filter((d) => d.id !== id)
     this.stats.delete(id)
     this.playingSince.delete(id)

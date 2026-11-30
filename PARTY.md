@@ -72,14 +72,14 @@ Każde menu działa tak samo (`src/party/menuInput.ts`):
 
 ## Programy (dwuklik)
 
-| plik                    | co robi                                                                                                                                                                  |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `uruchom_lokalnie.bat`  | gra na tym PC w osobnym oknie (Chrome / Edge jako aplikacja, F11 pełny ekran; `#/pc`: klawiatura + pady); TV w domu: `http://<IP PC>:8090/tv`                            |
-| `test_na_pc.bat`        | szybki test: build, restart lokalnego serwera, otwiera `#/test` — TV i pad obok siebie, pad z klawiatury (`-BezBudowania`)                                               |
-| `aktualizuj_serwer.bat` | menu: aktualizacja serwera, włącz/wyłącz grę, stan, 13 — dane z serwera do gry lokalnej (`-BezTestow`, `-TylkoPaczka`, `-Online`, `-Offline`, `-Status`, `-PobierzDane`) |
-| `tryb_developera.bat`   | `#/dev`: gra + panel (poziom LV1–LV5, statystyki z zapisem, nieśmiertelność, wrogowie, podgląd animacji)                                                                 |
-| `edytor_grafik.bat`     | arkusz od czata → pliki gry: wykrywa czołgi, usuwa strzałki i napisy, siatka 32×32 → 64×64, podgląd 32/72 px i animacji, „Zapisz do gry” (`narzedzia/arkusze/`)          |
-| `klucz_ssh.bat`         | tworzy klucz SSH i kopiuje publiczny do schowka (do wklejenia czatowi)                                                                                                   |
+| plik                    | co robi                                                                                                                                                         |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uruchom_lokalnie.bat`  | gra na tym PC w osobnym oknie (Chrome / Edge jako aplikacja, F11 pełny ekran; `#/pc`: klawiatura + pady); TV w domu: `http://<IP PC>:8090/tv`                   |
+| `test_na_pc.bat`        | szybki test: build, restart lokalnego serwera, otwiera `#/test` — TV i pad obok siebie, pad z klawiatury (`-BezBudowania`)                                      |
+| `aktualizuj_serwer.bat` | menu: aktualizacja serwera, włącz/wyłącz grę, stan, gracze (`-BezTestow`, `-TylkoPaczka`, `-Online`, `-Offline`, `-Status`)                                     |
+| `tryb_developera.bat`   | `#/dev`: gra + panel (poziom LV1–LV5, statystyki z zapisem, nieśmiertelność, wrogowie, podgląd animacji)                                                        |
+| `edytor_grafik.bat`     | arkusz od czata → pliki gry: wykrywa czołgi, usuwa strzałki i napisy, siatka 32×32 → 64×64, podgląd 32/72 px i animacji, „Zapisz do gry” (`narzedzia/arkusze/`) |
+| `klucz_ssh.bat`         | tworzy klucz SSH i kopiuje publiczny do schowka (do wklejenia czatowi)                                                                                          |
 
 Ustawienia serwera (host, port SSH, katalog) są na górze `narzedzia/aktualizuj_serwer.ps1`.
 Przygotowanie serwera: `ZADANIE_battle_city_mikrus_dla_ChatGPT.md`, potem `ZADANIE_battle_city_uprawnienia_…` i `ZADANIE_battle_city_zabezpieczenia_…`.
@@ -197,8 +197,9 @@ bonusy, życia, punkty i czas gry. Pola `level` i `xp` czekają na przyszłe poz
 - Logo: kliknięcie nazwy na padzie zmienia logo na następne. Loga są w `config/loga.json`
   (SVG w polu 24 × 24); podmienimy je na loga od czata.
 - TV pokazuje logo i nazwę gracza przy jego miejscu.
-- Dodawanie, edycja (nazwa, logo) i usuwanie: `aktualizuj_serwer.bat` → 9–12, potem 1, żeby
-  wgrać. Lista leży w `config/gracze.json`; `id` się nie zmienia, więc statystyki zostają.
+- Dodawanie, edycja (nazwa, logo) i usuwanie: w grze lokalnej (Ustawienia → Gracze) albo
+  `aktualizuj_serwer.bat` → 10–12; na serwer trafiają przy synchronizacji. `id` się nie zmienia,
+  więc statystyki zostają.
 - Statystyki zapisują się same (najwyżej raz na 3 s i przy zamykaniu) do
   `data/gracze-statystyki.json` lokalnie albo do `PARTY_DATA_DIR` na serwerze.
 
@@ -213,12 +214,33 @@ Profil drużyny (np. TankMonsters, XP i rekord) wybiera się osobno: „Drużyna
   z siatki liter (krzyżak + A, OK — zapisz, B — wróć). Zmiany tylko w lobby, gdy nikt nie gra.
 - Usunięty gracz znika z listy, ale jego statystyki zostają w pliku. Nowy gracz o tej samej
   nazwie dostaje nowe `id` i zaczyna od zera.
-- Dane z serwera: `aktualizuj_serwer.bat` → 13 (albo `-PobierzDane`). Pobiera
-  `profile-postep.json` i `gracze-statystyki.json`, zatrzymuje lokalną grę, robi kopię
-  `data/kopie/<data>/` i podmienia pliki. To jednorazowa kopia: potem XP i statystyki lokalne
-  liczą się osobno od serwera. Na serwerze potrzebna jest komenda `battle-city-dane`
-  (`ZADANIE_battle_city_pobieranie_danych_dla_ChatGPT.md`).
-- Serwer z kluczem (Mikrus) list graczy z gry nie zmienia; tam dalej opcje 9–12.
+- Zmiany graczy z konsoli: `aktualizuj_serwer.bat` → 10–12 zmieniają tę samą listę
+  (`data/gracze.json`; najpierw zatrzymują lokalną grę).
+
+### Synchronizacja z serwerem rodzinnym
+
+Gra lokalna (`uruchom_lokalnie.bat`) sama wymienia postęp z Mikrusem, gdy jest sieć: przy starcie,
+po każdej grze i co 3 minuty (albo Ustawienia → Synchronizacja → „Teraz”). Bez sieci gra się
+normalnie, a postęp czeka; w lobby widać „zsynchronizowano 14:32”, „brak sieci — spróbuję sam…”
+albo „nowy postęp czeka na wysłanie”.
+
+- Wysyłana jest tylko różnica od ostatniej synchronizacji: liczniki graczy (zabici, gry, XP…),
+  pula i ulepszenia drużyn, nowi / zmienieni / usunięci gracze. Serwer dolicza ją do swojego stanu
+  i odsyła całość — gra lokalna dostaje też to, co grali inni online.
+- Liczniki się sumują, rekordy plansz biorą większą wartość, pula XP nie schodzi poniżej zera
+  (gdy obie strony ją wydały). Ustawienia XP zostają lokalne.
+- Zerwane połączenie: ta sama paczka idzie jeszcze raz z tym samym `id`, serwer nie dolicza
+  drugi raz (dziennik `synchronizacja-dziennik.json` w danych serwera).
+- Pierwsza synchronizacja niczego nie wysyła, tylko bierze stan serwera; lokalne pliki trafiają
+  przed tym do `data/kopie/<czas>-przed-synchronizacja/`.
+- Stan synchronizacji: `data/synchronizacja.json` (nie ruszać ręcznie).
+- Droga: SSH z kluczem z `klucz_ssh.bat` (`root@srv42.mikr.us:10174`, `PARTY_SYNC_SSH`) →
+  komenda `battle-city-sync` na serwerze → wewnętrzny punkt gry `127.0.0.1:8092/sync`
+  (`PARTY_SYNC_TOKEN`, `PARTY_SYNC_PORT`; nginx go nie widzi).
+- Na serwerze lista graczy też leży w danych (`gracze.json` w `PARTY_DATA_DIR`, na start kopia
+  `config/gracze.json` z paczki). Z ekranu TV na serwerze graczy się nie zmienia.
+- Sprawdzanie na jednym PC: drugi serwer z `PARTY_KEY` i `PARTY_SYNC_TOKEN`, a gra lokalna
+  z `PARTY_SYNC_URL=http://127.0.0.1:8092/sync` i tym samym tokenem.
 
 ## Stopnie graczy
 

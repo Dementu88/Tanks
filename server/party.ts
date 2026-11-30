@@ -42,6 +42,7 @@ import {
   type PartyRoomState,
   type PartyServerMessage,
   type RosterOp,
+  type SyncStatus,
 } from '../src/party/protocol'
 import { DEFAULT_DIFFICULTY, DIFFICULTY_LEVELS } from '../src/engine/difficulty'
 import { randomCampaign } from '../src/engine/map/randomStage'
@@ -207,6 +208,12 @@ export interface PartyServerOptions {
   players?: PlayerBook
   /** TV box: bez losowej szerokiej planszy, uproszczone lobby (PartyRoomState.box) */
   box?: boolean
+  /** gra lokalna: ekran dodaje, zmienia i usuwa graczy (Ustawienia → Gracze) */
+  editPlayers?: boolean
+  /** stan synchronizacji z serwerem rodzinnym (gra lokalna) — pokazywany w lobby */
+  syncStatus?: () => SyncStatus | null
+  /** ekran prosi o synchronizację teraz */
+  onSyncRequest?: () => void
 }
 
 const digest = (text: string) => createHash('sha256').update(text).digest()
@@ -223,6 +230,9 @@ export function createPartyServer({
   profiles = new Profiles(),
   players: book = new PlayerBook(),
   box = false,
+  editPlayers = false,
+  syncStatus,
+  onSyncRequest,
 }: PartyServerOptions = {}) {
   const wss = new WebSocketServer({
     noServer: true,
@@ -255,6 +265,8 @@ export function createPartyServer({
     }
   }
 
+  const busy = () => [...rooms.values()].some((r) => r.game != null)
+
   const rosterChange = (op: RosterOp): boolean => {
     switch (op?.a) {
       case 'add':
@@ -262,10 +274,10 @@ export function createPartyServer({
       case 'rename':
         return book.renamePlayer(String(op.id), op.name)
       case 'logo':
-        return book.editable && book.setLogo(String(op.id), String(op.logo))
+        return book.setLogo(String(op.id), String(op.logo))
       case 'remove': {
         const id = String(op.id)
-        if (!book.editable || !book.removePlayer(id)) return false
+        if (!book.removePlayer(id)) return false
         // usuniętego profilu nikt już nie ma wybranego — zostaje gościem
         for (const r of rooms.values())
           for (const pad of r.pads) if (pad?.player === id) pad.player = null
@@ -346,7 +358,8 @@ export function createPartyServer({
     mate: room.mate,
     mateSlot: room.game != null ? (room.game.mate?.slot ?? null) : mateSlot(room),
     sim: room.game?.sim === true ? true : undefined,
-    editPlayers: book.editable || undefined,
+    editPlayers: editPlayers || undefined,
+    sync: syncStatus?.() ?? undefined,
     xp: profiles.xp.snapshot(),
     players: book.defs.map((d) => ({
       id: d.id,
@@ -920,9 +933,13 @@ export function createPartyServer({
       else if (room.game != null) stopGame(room, null)
       return
     }
+    if (msg.t === 'sync') {
+      if (room.tvs.has(ws)) onSyncRequest?.()
+      return
+    }
     if (msg.t === 'roster') {
       // lokalnie na PC: listę graczy zmienia ekran, i tylko gdy nikt nie gra
-      if (!room.tvs.has(ws) || [...rooms.values()].some((r) => r.game != null)) return
+      if (!editPlayers || !room.tvs.has(ws) || busy()) return
       if (rosterChange(msg.op)) for (const r of rooms.values()) broadcastRoom(r)
       return
     }
@@ -1118,6 +1135,12 @@ export function createPartyServer({
       return true
     },
     rooms: () => rooms.size,
+    /** ktoś gra — synchronizacja czeka, żeby nie podmieniać postępu w trakcie gry */
+    busy,
+    /** po synchronizacji: nowe XP, gracze i stan na wszystkich ekranach */
+    refresh() {
+      for (const room of rooms.values()) broadcastRoom(room)
+    },
     close() {
       book.gameEnded()
       void profiles.flush()

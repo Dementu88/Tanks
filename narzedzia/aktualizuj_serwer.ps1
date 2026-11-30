@@ -8,9 +8,8 @@
 #   -DodajProfil "Nazwa"   dopisuje profil druzyny do config\profile.json (potem Aktualizuj gre)
 #   -Profile       pokazuje liste profili
 #   -Gracze        pokazuje profile graczy (dodawanie / edycja / usuwanie: menu 9-12)
-#   -PobierzDane   kopiuje postep i statystyki z serwera do gry lokalnej (data\), z kopia zapasowa
 param([switch]$BezTestow, [switch]$TylkoPaczka, [switch]$Online, [switch]$Offline, [switch]$Status,
-      [string]$DodajProfil = '', [switch]$Profile, [switch]$Gracze, [switch]$PobierzDane)
+      [string]$DodajProfil = '', [switch]$Profile, [switch]$Gracze)
 
 $ErrorActionPreference = 'Stop'
 
@@ -127,15 +126,35 @@ function DodajProfil($nazwa) {
     Write-Host 'Lokalnie: uruchom_lokalnie.bat. Na serwer: opcja 1 (Aktualizuj gre).' -ForegroundColor Green
 }
 
-# ---- profile graczy (config\gracze.json; statystyki zapisuje sam serwer) ----
-$PlikGraczy = Join-Path $Root 'config\gracze.json'
+# ---- profile graczy: lista gry lokalnej (data\gracze.json, na start kopia config\gracze.json).
+# Na serwer rodzinny trafia sama, przy synchronizacji (uruchom_lokalnie.bat). ----
+$PlikGraczy = Join-Path $Root 'data\gracze.json'
 $PlikLog = Join-Path $Root 'config\loga.json'
+
+function ZatrzymajLokalnaGre {
+    # lokalna gra trzyma liste w pamieci i zapisalaby ja na nowo - zmieniamy plik, gdy stoi
+    $ids = Get-NetTCPConnection -LocalPort 8090 -State Listen -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty OwningProcess -Unique
+    foreach ($id in $ids) {
+        $info = Get-CimInstance Win32_Process -Filter "ProcessId = $id"
+        if ($info -and $info.Name -eq 'node.exe' -and $info.CommandLine -match 'dist-server[\\/]main\.js') {
+            Write-Host "Zatrzymuje lokalna gre (PID $id)"
+            Stop-Process -Id $id -Force
+        }
+    }
+}
 
 function ZapiszJson($sciezka, $dane) {
     $json = $dane | ConvertTo-Json -Depth 6
     [System.IO.File]::WriteAllText($sciezka, $json + "`n", (New-Object System.Text.UTF8Encoding($false)))
 }
-function CzytajGraczy { return (Get-Content -Raw -Encoding UTF8 $PlikGraczy | ConvertFrom-Json) }
+function CzytajGraczy {
+    if (-not (Test-Path -LiteralPath $PlikGraczy)) {
+        New-Item -ItemType Directory -Force (Split-Path $PlikGraczy) | Out-Null
+        Copy-Item -LiteralPath (Join-Path $Root 'config\gracze.json') $PlikGraczy
+    }
+    return (Get-Content -Raw -Encoding UTF8 $PlikGraczy | ConvertFrom-Json)
+}
 function ListaLog { return @((Get-Content -Raw -Encoding UTF8 $PlikLog | ConvertFrom-Json).loga) }
 
 function PokazGraczy {
@@ -177,6 +196,7 @@ function NoweId($nazwa, $zajete) {
     return $id
 }
 function DodajGracza {
+    ZatrzymajLokalnaGre
     $nazwa = SprawdzNazwe (Read-Host 'Nazwa nowego gracza')
     $dane = CzytajGraczy
     $lista = @($dane.gracze)
@@ -185,7 +205,7 @@ function DodajGracza {
     $id = NoweId $nazwa @($lista | ForEach-Object { $_.id })
     $dane.gracze = @($lista + [pscustomobject]@{ id = $id; nazwa = $nazwa; logo = $logo })
     ZapiszJson $PlikGraczy $dane
-    Write-Host "Dodano gracza '$nazwa'. Lokalnie: uruchom_lokalnie.bat. Na serwer: opcja 1." -ForegroundColor Green
+    Write-Host "Dodano gracza '$nazwa'. Na serwer trafi przy synchronizacji (uruchom_lokalnie.bat)." -ForegroundColor Green
 }
 function WybierzGracza($dane) {
     PokazGraczy
@@ -195,6 +215,7 @@ function WybierzGracza($dane) {
     return $nr - 1
 }
 function EdytujGracza {
+    ZatrzymajLokalnaGre
     $dane = CzytajGraczy
     $i = WybierzGracza $dane
     $g = @($dane.gracze)[$i]
@@ -202,9 +223,10 @@ function EdytujGracza {
     if ($nowa -ne '') { $g.nazwa = SprawdzNazwe $nowa }
     $g.logo = WybierzLogo $g.logo
     ZapiszJson $PlikGraczy $dane
-    Write-Host 'Zapisano. Statystyki zostaja (trzymane po id).' -ForegroundColor Green
+    Write-Host 'Zapisano. Statystyki zostaja (trzymane po id). Na serwer trafi przy synchronizacji.' -ForegroundColor Green
 }
 function UsunGracza {
+    ZatrzymajLokalnaGre
     $dane = CzytajGraczy
     $i = WybierzGracza $dane
     $lista = [System.Collections.ArrayList]@($dane.gracze)
@@ -213,68 +235,9 @@ function UsunGracza {
     $lista.RemoveAt($i)
     $dane.gracze = @($lista)
     ZapiszJson $PlikGraczy $dane
-    Write-Host "Usunieto '$($g.nazwa)'. Jego statystyki zostaja w pliku danych serwera." -ForegroundColor Green
+    Write-Host "Usunieto '$($g.nazwa)'. Statystyki zostaja w pliku. Na serwerze zniknie przy synchronizacji." -ForegroundColor Green
 }
 
-# ---- dane z serwera do gry lokalnej (jednorazowa kopia; potem gra lokalna liczy swoje) ----
-$PlikiDanych = @('profile-postep.json', 'gracze-statystyki.json')
-
-function ZatrzymajLokalnaGre {
-    # lokalny serwer zapisuje dane co kilka sekund - musi stac, zeby nie nadpisal kopii
-    $ids = Get-NetTCPConnection -LocalPort 8090 -State Listen -ErrorAction SilentlyContinue |
-        Select-Object -ExpandProperty OwningProcess -Unique
-    foreach ($id in $ids) {
-        $info = Get-CimInstance Win32_Process -Filter "ProcessId = $id"
-        if ($info -and $info.Name -eq 'node.exe' -and $info.CommandLine -match 'dist-server[\\/]main\.js') {
-            Write-Host "Zatrzymuje lokalna gre (PID $id)"
-            Stop-Process -Id $id -Force
-        }
-    }
-}
-
-function PobierzDaneZSerwera {
-    Krok 'Pobieranie danych z serwera (tylko odczyt)'
-    $base64 = (& $Ssh -p $PortSsh "$Uzytkownik@$Serwer" 'battle-city-dane') -join ''
-    if ($LASTEXITCODE -ne 0 -or $base64 -eq '') {
-        throw 'Serwer nie oddal danych. Czy komenda battle-city-dane jest juz na serwerze (ZADANIE_battle_city_pobieranie_danych_dla_ChatGPT.md)?'
-    }
-    $tymczasowy = Join-Path $Root 'staging\dane-serwera'
-    if (Test-Path -LiteralPath $tymczasowy) { Remove-Item -LiteralPath $tymczasowy -Recurse -Force }
-    New-Item -ItemType Directory -Force $tymczasowy | Out-Null
-    $archiwum = Join-Path $Root 'staging\dane-serwera.tar.gz'
-    [IO.File]::WriteAllBytes($archiwum, [Convert]::FromBase64String($base64.Trim()))
-    Uruchom "$env:SystemRoot\System32\tar.exe" @('-xzf', $archiwum, '-C', $tymczasowy)
-
-    $pobrane = @()
-    foreach ($plik in $PlikiDanych) {
-        $sciezka = Join-Path $tymczasowy $plik
-        if (-not (Test-Path -LiteralPath $sciezka)) { continue }
-        $json = Get-Content -Raw -Encoding UTF8 -LiteralPath $sciezka | ConvertFrom-Json
-        if ($json.version -ne 1) { throw "$plik z serwera ma nieznany format" }
-        $pobrane += $plik
-    }
-    if ($pobrane.Count -eq 0) { throw 'W paczce z serwera nie ma danych gry' }
-
-    Krok 'Kopia zapasowa danych lokalnych'
-    ZatrzymajLokalnaGre
-    $dane = Join-Path $Root 'data'
-    $kopia = Join-Path $dane ('kopie\' + (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'))
-    New-Item -ItemType Directory -Force $kopia | Out-Null
-    foreach ($plik in $PlikiDanych) {
-        $lokalny = Join-Path $dane $plik
-        if (Test-Path -LiteralPath $lokalny) { Copy-Item -LiteralPath $lokalny $kopia }
-    }
-    Write-Host "Kopia: $kopia"
-
-    Krok 'Wgrywanie danych z serwera do gry lokalnej'
-    foreach ($plik in $pobrane) {
-        Copy-Item -LiteralPath (Join-Path $tymczasowy $plik) (Join-Path $dane $plik) -Force
-        Write-Host "  $plik"
-    }
-    Write-Host 'Gotowe. Uruchom gre: uruchom_lokalnie.bat. Lista graczy lokalnie: data\gracze.json (zmiany w lobby).' -ForegroundColor Green
-}
-
-if ($PobierzDane) { PobierzDaneZSerwera; exit 0 }
 if ($Gracze) { PokazGraczy; exit 0 }
 if ($Profile) { PokazProfile; exit 0 }
 if ($DodajProfil -ne '') { DodajProfil $DodajProfil; exit 0 }
@@ -298,7 +261,6 @@ while ($true) {
     Write-Host ' 10  Gracze: dodaj'
     Write-Host ' 11  Gracze: edytuj (nazwa, logo)'
     Write-Host ' 12  Gracze: usun'
-    Write-Host ' 13  Pobierz dane z serwera do gry lokalnej'
     Write-Host '  0  Wyjscie'
     $wybor = Read-Host 'Wybierz'
     try {
@@ -315,7 +277,6 @@ while ($true) {
             '10' { DodajGracza }
             '11' { EdytujGracza }
             '12' { UsunGracza }
-            '13' { PobierzDaneZSerwera }
             '0' { exit 0 }
             default { Write-Host 'Nieznana opcja' -ForegroundColor Yellow }
         }

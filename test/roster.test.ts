@@ -51,12 +51,11 @@ describe('nazwy i id graczy', () => {
 })
 
 describe('lista graczy zmieniana z gry', () => {
-  it('bez pliku listy: gracze z configu i nic nie da się zmienić', async () => {
+  it('bez pliku listy: gracze z configu, zmiany tylko w pamięci', async () => {
     const book = new PlayerBook(START)
     await book.ready
-    expect(book.editable).toBe(false)
-    expect(book.addPlayer('Nowy')).toBeNull()
-    expect(book.removePlayer('hit')).toBe(false)
+    expect(book.defs.map((d) => d.id)).toEqual(['odium', 'hit'])
+    expect(book.addPlayer('Nowy')?.id).toBe('nowy')
   })
 
   it('plik listy ma pierwszeństwo przed configiem', async () => {
@@ -132,9 +131,9 @@ describe('lista graczy przez serwer gry', () => {
     await new Promise((resolve) => server.close(resolve))
   })
 
-  async function start(book: PlayerBook): Promise<number> {
+  async function start(book: PlayerBook, editPlayers = true): Promise<number> {
     await book.ready
-    party = createPartyServer({ players: book })
+    party = createPartyServer({ players: book, editPlayers })
     server = createServer((_req, res) => res.writeHead(404).end())
     server.on('upgrade', (req, socket, head) => {
       if (!party.handleUpgrade(req, socket, head)) socket.destroy()
@@ -171,8 +170,9 @@ describe('lista graczy przez serwer gry', () => {
     pad.ws.close()
   })
 
-  it('serwer bez pliku listy (np. publiczny) nie zmienia graczy', async () => {
-    const port = await start(new PlayerBook(START))
+  it('serwer rodzinny (z kluczem) nie zmienia graczy z ekranu', async () => {
+    const { rosterStore } = memoryStores(START.map((d) => ({ ...d })))
+    const port = await start(new PlayerBook(START, null, 0, rosterStore), false)
     const tv = client(port)
     await tv.opened
     tv.send({ t: 'tv' })

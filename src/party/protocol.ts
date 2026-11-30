@@ -80,6 +80,8 @@ export interface PartyRoomState {
   sim?: boolean
   /** gra lokalna: graczy dodaje, zmienia i usuwa ekran (Ustawienia → Gracze) */
   editPlayers?: boolean
+  /** gra lokalna: synchronizacja postępu z serwerem rodzinnym */
+  sync?: SyncStatus
   /** profil drużyny: postęp XP i rekord zapisują się sam */
   profile?: {
     name: string
@@ -154,8 +156,21 @@ export type PartyClientMessage =
   | { t: 'mate'; delta: number }
   /** lista graczy (tylko gra lokalna, tylko ekran, w lobby) */
   | { t: 'roster'; op: RosterOp }
+  /** synchronizuj z serwerem rodzinnym teraz (gra lokalna, ekran) */
+  | { t: 'sync' }
   /** tryb developera (tylko serwer lokalny / PARTY_DEV=1) */
   | { t: 'dev'; action: DevAction }
+
+export interface SyncStatus {
+  /** trwa wysyłanie */
+  running: boolean
+  /** ostatnia udana synchronizacja (ISO) */
+  lastOk: string | null
+  /** są zmiany, których serwer jeszcze nie ma */
+  waiting: boolean
+  /** ostatni problem (np. brak sieci); null = ostatnia próba udana */
+  problem: string | null
+}
 
 export type RosterOp =
   | { a: 'add'; name: string }

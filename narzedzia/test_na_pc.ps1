@@ -3,6 +3,7 @@
 #   -BezBudowania   pomija budowanie (gdy nic nie zmieniales w kodzie)
 #   -Strona dev     zamiast #/test otwiera tryb developera (#/dev)
 #   -Okno           gra w osobnym oknie (Chrome / Edge w trybie aplikacji, bez paskow przegladarki)
+# Strona pc (uruchom_lokalnie.bat) synchronizuje postep z serwerem rodzinnym przez SSH, gdy jest siec.
 param([switch]$BezBudowania, [ValidateSet('test', 'dev', 'pc')][string]$Strona = 'test', [switch]$BezOtwierania,
       [switch]$Okno)
 
@@ -36,6 +37,8 @@ $serverFile = Join-Path $Root 'dist-server\main.js'
 if (-not (Test-Path -LiteralPath $serverFile)) { throw 'Brak zbudowanej gry. Uruchom bez -BezBudowania.' }
 $logDir = Join-Path $Root 'staging'
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+# serwer rodzinny dla synchronizacji (jak w aktualizuj_serwer.ps1); test i tryb developera bez niej
+$env:PARTY_SYNC_SSH = if ($Strona -eq 'pc') { 'root@srv42.mikr.us:10174' } else { '' }
 $serverProcess = Start-Process -FilePath (Get-Command node.exe).Source `
     -ArgumentList @(('"' + $serverFile + '"'), '--port', "$Port") `
     -WorkingDirectory $Root -WindowStyle Hidden -PassThru `

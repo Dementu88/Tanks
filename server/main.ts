@@ -11,6 +11,16 @@ import { PlayerBook, playersFileStore, rosterFileStore } from './players'
 import { GAMEPLAY } from '../src/engine/gameplayConfig'
 import { DEFAULT_XP_CONFIG } from '../src/engine/sessionXp'
 import { createControlLabRelay } from './controlLab'
+import {
+  backupDataFiles,
+  createSyncClient,
+  createSyncHost,
+  httpTransport,
+  jsonFileStore,
+  sshTransport,
+  tokenMatches,
+  type SyncClient,
+} from './syncService'
 import { controlLabStorage } from './controlLabStorage'
 
 /**
@@ -149,24 +159,36 @@ const PROFILE_FILE = join(DATA_DIR, 'profile-postep.json')
 const box = process.env.PARTY_BOX === '1'
 const profiles = box ? new Profiles() : new Profiles(undefined, fileStore(PROFILE_FILE))
 /**
- * Gra lokalna (bez klucza): lista graczy w data/gracze.json, zmieniana z lobby. Na serwerze
- * z kluczem lista zostaje w config/gracze.json (aktualizuj_serwer.bat, opcje 9–12).
+ * Lista graczy w data/gracze.json (na start kopia config/gracze.json). Lokalnie zmienia ją lobby,
+ * na serwerze rodzinnym — synchronizacja z gry lokalnej.
  */
-const roster = key == null ? rosterFileStore(join(DATA_DIR, 'gracze.json')) : null
+const DATA_FILES = ['profile-postep.json', 'gracze-statystyki.json', 'gracze.json']
 const players = box
   ? new PlayerBook()
   : new PlayerBook(
       undefined,
       playersFileStore(join(DATA_DIR, 'gracze-statystyki.json')),
       undefined,
-      roster,
+      rosterFileStore(join(DATA_DIR, 'gracze.json')),
     )
+
+/**
+ * Gra lokalna z PARTY_SYNC_SSH (np. root@host:port, ustawia uruchom_lokalnie.bat): postęp
+ * synchronizuje się z serwerem rodzinnym, gdy jest sieć.
+ */
+const syncTarget = key == null && !box ? process.env.PARTY_SYNC_SSH?.trim() : undefined
+/** sprawdzanie dwóch serwerów na jednym PC: zamiast SSH prosto na punkt synchronizacji */
+const syncUrl = key == null && !box ? process.env.PARTY_SYNC_URL?.trim() : undefined
+let syncClient: SyncClient | null = null
 
 const party = createPartyServer({
   key,
   profiles,
   players,
   box,
+  editPlayers: key == null && !box,
+  syncStatus: () => syncClient?.status() ?? null,
+  onSyncRequest: () => void syncClient?.syncNow(),
   dev: devMode ? { saveStats: saveStatsFile, loadStats: loadStatsFile } : undefined,
   // na razie tylko dziennik (journalctl); profile i osiągnięcia podepną się w tym miejscu
   onGameEvent: (event) => {
@@ -178,8 +200,72 @@ const party = createPartyServer({
     ) {
       console.log(`[gra] ${JSON.stringify(event)}`)
     }
+    // po grze od razu próbujemy wysłać postęp (gdy pokój wróci do lobby)
+    if (event.type === 'game_over' || event.type === 'game_cleared') {
+      setTimeout(() => void syncClient?.syncNow(), 8000)
+    }
   },
 })
+
+if (syncTarget || syncUrl) {
+  syncClient = createSyncClient({
+    book: players,
+    profiles,
+    store: jsonFileStore(join(DATA_DIR, 'synchronizacja.json')),
+    transport: syncUrl
+      ? httpTransport(syncUrl, process.env.PARTY_SYNC_TOKEN?.trim() ?? '')
+      : sshTransport(syncTarget!),
+    busy: () => party.busy(),
+    onChange: () => party.refresh(),
+    beforeFirstSync: () => backupDataFiles(DATA_DIR, DATA_FILES),
+  })
+}
+
+/**
+ * Serwer rodzinny z PARTY_SYNC_TOKEN: wewnętrzny punkt synchronizacji, tylko na 127.0.0.1
+ * (nginx go nie widzi). Komenda SSH battle-city-sync przekazuje tu paczkę z gry lokalnej.
+ */
+const syncToken = key != null ? process.env.PARTY_SYNC_TOKEN?.trim() : undefined
+const SYNC_BODY_LIMIT = 4_000_000
+const syncServer = syncToken
+  ? (() => {
+      const host = createSyncHost({
+        book: players,
+        profiles,
+        journal: jsonFileStore(join(DATA_DIR, 'synchronizacja-dziennik.json')),
+        onApplied: () => party.refresh(),
+      })
+      return createServer((req, res) => {
+        const reply = (code: number, body: unknown) =>
+          res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+        if (req.method !== 'POST' || req.url !== '/sync') return reply(404, { ok: false })
+        if (!tokenMatches(syncToken, req.headers['x-sync-token']))
+          return reply(403, { ok: false, error: 'zły token' })
+        const chunks: Buffer[] = []
+        let size = 0
+        req.on('data', (chunk: Buffer) => {
+          size += chunk.length
+          if (size > SYNC_BODY_LIMIT) req.destroy()
+          else chunks.push(chunk)
+        })
+        req.on('end', () => {
+          let raw: unknown
+          try {
+            raw = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+          } catch {
+            return reply(400, { ok: false, error: 'zły JSON' })
+          }
+          host
+            .apply(raw)
+            .then((result) => reply(result.ok ? 200 : 400, result))
+            .catch((err) => {
+              console.error('[sync] błąd:', err)
+              reply(500, { ok: false, error: 'błąd serwera' })
+            })
+        })
+      })
+    })()
+  : null
 
 /**
  * adresy tego komputera w sieci domowej — TV otwarte jako localhost pokazuje w QR adres, pod
@@ -259,10 +345,22 @@ void Promise.all([profiles.ready, players.ready]).then(() =>
     const link = `http://localhost:${port}/#/tv${key == null ? '' : '?k=<PARTY_KEY>'}`
     console.log(`Battle City party: ${link}  (telefony skanują kod QR z TV)`)
     if (key == null) console.warn('UWAGA: brak PARTY_KEY — gra otwarta dla każdego, kto zna adres')
+    if (syncClient != null) {
+      console.log(`[sync] synchronizacja z ${syncUrl ?? syncTarget} co 3 min (i po każdej grze)`)
+      void syncClient.ready.then(() => syncClient?.start(3 * 60_000))
+    }
+    if (syncServer != null) {
+      const syncPort = Number(process.env.PARTY_SYNC_PORT) || 8092
+      syncServer.listen(syncPort, '127.0.0.1', () =>
+        console.log(`[sync] punkt synchronizacji: 127.0.0.1:${syncPort}`),
+      )
+    }
   }),
 )
 
 const shutdown = () => {
+  syncClient?.stop()
+  syncServer?.close()
   party.close()
   // postęp profili zapisujemy przed wyjściem
   void Promise.all([profiles.flush(), players.flush()]).finally(() =>
