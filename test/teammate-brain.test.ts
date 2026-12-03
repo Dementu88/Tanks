@@ -38,6 +38,8 @@ function makeContext(tanks: Tank[], overrides: Record<string, string> = {}): AIC
     players: tanks.filter((t) => t.side === 'player'),
     pilots: tanks.filter((t) => t.side === 'player').map(() => 'autopilot'),
     spawns: [],
+    botsLeft: 20,
+    out: [],
   }
 }
 
@@ -316,5 +318,37 @@ describe('TeammateBrain 驾驶', () => {
 
   it('同一个种子跑两次，结果一致', () => {
     expect(runAutopilotStage(7).hash).toBe(runAutopilotStage(7).hash)
+  })
+})
+
+describe('drzewko decyzji LV5', () => {
+  // stal w 2. rzędzie: wróg u góry nie dojedzie do orła, więc orzeł nie jest zagrożony
+  const wall: Record<string, string> = {}
+  for (let col = 0; col < 13; col += 1) wall[`2,${col}`] = 'Tf'
+
+  function decide(ctx: AIContext, me: Tank) {
+    const brain = new TeammateBrain()
+    brain.setLevel(5)
+    brain.move(me, ctx, STEP_MS)
+    return brain.decision()
+  }
+
+  it('wielu wrogów do końca: zasadzka w środkowym pasie; pod koniec planszy polowanie', () => {
+    const me = player(96, 128, 'up')
+    const enemy = bot(16, 0)
+    const many = decide({ ...makeContext([me, enemy], wall), botsLeft: 12 }, me)
+    expect(many).toMatchObject({ mode: 'zasadzka', goal: 'zasadzka', eagleThreat: false })
+    expect(decide({ ...makeContext([me, enemy], wall), botsLeft: 6 }, me).mode).toBe('polowanie')
+  })
+
+  it('ostatni żywy jedzie po znajdźkę, bo ta ożywia gracza bez żyć', () => {
+    const me = player(96, 128, 'up')
+    const ctx = makeContext([me, bot(16, 0)], wall)
+    const powerUp = new PowerUp('timer', 16, 96)
+    const last = { ...ctx, players: [me, null], out: [false, true], powerUps: [powerUp] }
+    expect(decide(last, me)).toMatchObject({ mode: 'ostatni', goal: 'znajdźka', lastAlive: true })
+    // gracz jeszcze ma życia: znajdźka bez dużego bonusu, a towarzysz zostaje w zasadzce
+    const alive = { ...last, out: [false, false] }
+    expect(decide(alive, me).mode).toBe('zasadzka')
   })
 })

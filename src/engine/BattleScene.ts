@@ -21,7 +21,7 @@ import {
 } from './constants'
 import { carriesPowerUp, maxBotsOnField, spawnIntervalFactor } from './difficulty'
 import Tank from './entities/Tank'
-import type { DebugTankInfo } from './debug'
+import type { DebugTankInfo, MateDecision } from './debug'
 import { NO_EVENTS, type GameEvent } from './events'
 import { MAX_RANK, RANK_LEVEL, rankOfLevel } from './tankStats'
 import { NO_SESSION_BONUSES } from './sessionXp'
@@ -532,6 +532,10 @@ export default class BattleScene {
       players: this.players.map((slot) => slot.tank),
       pilots: this.players.map((slot) => slot.state.pilot),
       spawns: this.players.map((slot) => slot.state.spawnPos),
+      botsLeft: this.remainingBots.length + this.botFlickers.length + this.aliveBotCount(),
+      out: this.players.map(
+        (slot) => slot.tank == null && slot.flicker == null && slot.state.lives <= 0,
+      ),
     }
   }
 
@@ -874,6 +878,12 @@ export default class BattleScene {
       result.push({ tankId: tank.tankId, side: tank.side, x: tank.x + 8, y: tank.y + 8, ...info })
     }
     return result
+  }
+
+  /** tryb developera: gałąź drzewka decyzji gracza prowadzonego przez pilota */
+  devPilotDecision(playerIndex: number): MateDecision | null {
+    const slot = this.players[playerIndex]
+    return slot?.tank != null && slot.brain != null ? slot.brain.decision() : null
   }
 
   /** stan graczy dla panelu developera */

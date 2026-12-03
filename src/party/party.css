@@ -1010,6 +1010,51 @@ body.party-pad {
   width: 340px;
   border-right: 1px solid var(--hud-dim);
 }
+/* decyzje towarzysza: wąska kolumna tuż przy oknie gry */
+.dev-mind {
+  width: 250px;
+  border-right: 1px solid var(--hud-dim);
+}
+.dev-mind-q {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--hud-dim);
+  color: #fff;
+}
+.dev-mind-leaf {
+  padding: 4px 8px 4px 14px;
+  color: var(--hud-mid);
+}
+.dev-mind-leaf.on {
+  color: #000;
+  background: var(--hud-accent);
+}
+.dev-mind-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dev-mind-now {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+.dev-mind-now b {
+  color: #fff;
+}
+.dev-mind-log {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.dev-mind-log small {
+  color: var(--hud-mid);
+}
 .dev-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

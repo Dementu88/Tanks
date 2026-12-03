@@ -17,9 +17,9 @@ import {
 } from './dig-path'
 import { defenseRoutes } from './defense'
 import { RelativePosition } from './env'
-import { BULLET_OFFSET, scanLane, shouldDig, type LaneScan } from './lane'
+import { BULLET_OFFSET, openLane, scanLane, shouldDig, type LaneScan } from './lane'
 import { pilotSkill, type PilotSkill } from './pilot-skill'
-import type { DebugTankInfo } from '../debug'
+import type { DebugTankInfo, MateDecision, MateGoalKind, MateMode } from '../debug'
 import PathFollower from './path-follower'
 import { eagleReachSteps, eagleReachTime } from './eagle-threat'
 import {
@@ -60,6 +60,10 @@ const BAN_RADIUS = 2
 const LEAD_RANGE = 7 * BLOCK_SIZE
 /** pocisk musi wejść w przewidywany czołg co najmniej tyle px od krawędzi */
 const LEAD_MARGIN = 3
+/** ostatni żywy: strzela tylko do wrogów, do których ma tyle pól 8 px (albo jadących na orła) */
+const LAST_STAND_REACH = 6
+/** ostatni żywy: znajdźka ożywia graczy, więc jest warta dużego objazdu (jeśli bezpieczna) */
+const LAST_STAND_POWER_UP = 80
 
 const DIRECTIONS: Direction[] = ['up', 'down', 'left', 'right']
 
@@ -70,6 +74,7 @@ interface Goal {
   cost: number
   /** 按哪张图走过去 */
   graph: DigGraph
+  kind: MateGoalKind
   /** 走到 route[0] 后沿 route 走到 spot，而不是走最短路 */
   route?: number[]
 }
@@ -117,6 +122,57 @@ function gapTo(tank: Tank, bullet: Bullet): number {
 /** warianty do pomiaru na arenie (test/mate-arena.test.ts) */
 export const TEAM_TRY = { spawnSide: false, defendWithPlayers: false }
 
+/**
+ * Zasadzka (w polach 16 px od góry planszy): czeka w pasie [top, bottom] — dość daleko od orła,
+ * żeby nie ściągać na niego ognia. Pole strzału wyżej niż top kosztuje upCost za każde 8 px,
+ * a czekanie kosztuje base minus długość linii ognia (pola 8 px, najwyżej laneMax).
+ */
+export const AMBUSH = { top: 5, bottom: 9, upCost: 3, base: 12, laneMax: 16 }
+const AMBUSH_FACES: Direction[] = ['up', 'left', 'right']
+
+const laneCache = new WeakMap<
+  TerrainMap,
+  { version: number; best: Map<number, AmbushLane | null> }
+>()
+interface AmbushLane {
+  face: Direction
+  /** długość linii ognia w polach 8 px */
+  length: number
+}
+
+/** najdłuższa linia ognia z pola (w górę liczy się podwójnie — stamtąd jadą wrogowie) */
+function ambushLane(map: TerrainMap, t: number): AmbushLane | null {
+  let cached = laneCache.get(map)
+  if (cached?.version !== map.version) {
+    cached = { version: map.version, best: new Map() }
+    laneCache.set(map, cached)
+  }
+  if (cached.best.has(t)) return cached.best.get(t) ?? null
+  const pos = spotToTankPos(t)
+  let best: AmbushLane | null = null
+  for (const face of AMBUSH_FACES) {
+    const lane = openLane(map, pos, face, AMBUSH.laneMax * 8)
+    if (lane == null) continue
+    const raw = Math.max(lane.width, lane.height) / 8
+    const length = Math.min(AMBUSH.laneMax, face === 'up' ? raw * 2 : raw)
+    if (best == null || length > best.length) best = { face, length }
+  }
+  cached.best.set(t, best)
+  return best
+}
+
+/** wszyscy pozostali gracze są bez czołgu i bez żyć (a jacyś są) */
+function lastAlive(tank: Tank, ctx: AIContext): boolean {
+  const me = ctx.players.indexOf(tank)
+  const others = ctx.out.filter((_, i) => i !== me)
+  return others.length > 0 && others.every(Boolean)
+}
+
+/** o ile pól 8 px pole leży nad pasem zasadzki */
+function aboveAmbush(pos: Point): number {
+  return Math.max(0, (AMBUSH.top * BLOCK_SIZE - pos.y) / 8)
+}
+
 function sidePenalty(pos: Point, side: number): number {
   const center = pos.x + BLOCK_SIZE / 2 - FIELD_WIDTH / 2
   return side !== 0 && Math.sign(center) === -side ? SIDE_PENALTY : 0
@@ -153,6 +209,22 @@ export default class TeammateBrain implements TankController {
       path: this.follower.debugPoints(),
       dig: this.digging,
       aim: null,
+    }
+  }
+  /** ostatnia decyzja drzewka (panel dev) */
+  private mode: MateMode = 'zwykły'
+  private lastAlive = false
+  private botsLeft = 0
+
+  /** tryb developera: na której gałęzi drzewka jest teraz towarzysz */
+  decision(): MateDecision {
+    return {
+      mode: this.countering ? 'pocisk' : this.evading ? 'lufa' : this.mode,
+      goal: this.goal?.kind ?? null,
+      botsLeft: this.botsLeft,
+      huntBelow: this.skill.ambush ? this.skill.huntBelow : 0,
+      eagleThreat: this.eagleThreatened,
+      lastAlive: this.lastAlive,
     }
   }
   private goal: Goal | null = null
@@ -407,21 +479,39 @@ export default class TeammateBrain implements TankController {
     const side = this.side(tank, ctx)
     const open = (goal: Goal | null): goal is Goal =>
       goal != null && (this.banned.get(goal.spot) ?? -Infinity) <= ctx.time
+    const best = (goals: Goal[]) =>
+      goals.filter(open).reduce<Goal | null>((b, g) => (b == null || g.cost < b.cost ? g : b), null)
 
-    let goals = [
-      ...this.shootingGoals(tank, ctx, start, dig, side),
+    this.botsLeft = ctx.botsLeft
+    this.lastAlive = this.skill.lastStand && lastAlive(tank, ctx)
+    // zasadzka, dopóki wrogów zostało dużo; pod koniec planszy poluje
+    const ambush = this.skill.ambush && ctx.botsLeft > this.skill.huntBelow
+    const shooting = this.shootingGoals(tank, ctx, start, dig, side, ambush)
+    if (this.lastAlive) {
+      // nikt inny już nie gra: orzeł, bezpieczna znajdźka (ożywia graczy), a poza tym czeka przy orle
+      this.mode = 'ostatni'
+      return best([
+        ...shooting.filter((g) => g.kind === 'przechwyt' || dig.dist[g.spot] <= LAST_STAND_REACH),
+        ...this.powerUpGoals(tank, ctx, dig, LAST_STAND_POWER_UP),
+        ...this.guardGoals(ctx, dig, 0),
+      ])
+    }
+    this.mode = !this.skill.ambush
+      ? 'zwykły'
+      : this.eagleThreatened
+        ? 'przechwyt'
+        : ambush
+          ? 'zasadzka'
+          : 'polowanie'
+    const goal = best([
+      ...shooting,
+      ...(ambush ? this.ambushGoals(tank, ctx, start, dig, side) : []),
       ...this.powerUpGoals(tank, ctx, dig),
       ...((side === 0 || TEAM_TRY.defendWithPlayers) && this.skill.guardEagle
         ? this.defenseGoals(ctx, dig, start)
         : []),
-    ].filter(open)
-    if (goals.length === 0) {
-      goals = this.guardGoals(ctx, dig, side).filter(open)
-    }
-    return goals.reduce<Goal | null>(
-      (best, g) => (best == null || g.cost < best.cost ? g : best),
-      null,
-    )
+    ])
+    return goal ?? best(this.guardGoals(ctx, dig, side))
   }
 
   private shootingGoals(
@@ -430,6 +520,7 @@ export default class TeammateBrain implements TankController {
     start: number,
     graph: DigGraph,
     side: number,
+    ambush: boolean,
   ): Goal[] {
     const bots = ctx.tanks.filter((t) => t.side === 'bot' && t.alive)
     const others = ctx.tanks.filter((t) => t !== tank && t.alive)
@@ -452,16 +543,51 @@ export default class TeammateBrain implements TankController {
           if (hit.kind !== 'bot' || (bricks > 0 && hit.distance > MAX_FIRE_THROUGH_BRICK)) {
             continue
           }
-          const bonus = this.skill.guardEagle && dangerous(bot) ? DANGER_BONUS : 0
-          const cost = graph.dist[t] + sidePenalty(pos, side) + bricks * BRICK_LAYER_COST - bonus
-          goals.push({ spot: t, face, cost, graph })
+          const urgent = this.skill.guardEagle && dangerous(bot)
+          const bonus = urgent ? DANGER_BONUS : 0
+          // zasadzka: wroga pod górą planszy nie goni, chyba że jedzie na orła
+          const above = ambush && !dangerous(bot) ? aboveAmbush(pos) : 0
+          const cost =
+            graph.dist[t] +
+            sidePenalty(pos, side) +
+            bricks * BRICK_LAYER_COST +
+            above * AMBUSH.upCost -
+            bonus
+          goals.push({ spot: t, face, cost, graph, kind: urgent ? 'przechwyt' : 'strzał' })
         }
       }
     }
     return goals
   }
 
-  private powerUpGoals(tank: Tank, ctx: AIContext, graph: DigGraph): Goal[] {
+  /** pola w pasie zasadzki z długą linią ognia; stoi tam przodem do niej */
+  private ambushGoals(
+    tank: Tank,
+    ctx: AIContext,
+    start: number,
+    graph: DigGraph,
+    side: number,
+  ): Goal[] {
+    const others = ctx.tanks.filter((t) => t !== tank && t.alive)
+    const top = (AMBUSH.top * BLOCK_SIZE + 8) / 8
+    const bottom = (AMBUSH.bottom * BLOCK_SIZE + 8) / 8
+    const goals: Goal[] = []
+    for (let row = top; row <= bottom; row += 1) {
+      for (let col = 0; col < N; col += 1) {
+        const t = row * N + col
+        if (graph.dist[t] === Infinity) continue
+        if (others.some((o) => testCollide(o.rect(), tankRectAt(t), -0.01)) && t !== start) continue
+        const lane = ambushLane(ctx.map, t)
+        if (lane == null) continue
+        const pos = spotToTankPos(t)
+        const cost = graph.dist[t] + sidePenalty(pos, side) + AMBUSH.base - lane.length
+        goals.push({ spot: t, face: lane.face, cost, graph, kind: 'zasadzka' })
+      }
+    }
+    return goals
+  }
+
+  private powerUpGoals(tank: Tank, ctx: AIContext, graph: DigGraph, override?: number): Goal[] {
     const powerUps = this.skill.powerUps ? ctx.powerUps.filter((p) => !p.dead) : []
     if (powerUps.length === 0) {
       return []
@@ -473,7 +599,7 @@ export default class TeammateBrain implements TankController {
     const goals: Goal[] = []
     for (const powerUp of powerUps) {
       const spots = spotsOn(powerUp)
-      let bonus = humanPlaying ? POWER_UP_BONUS.withHuman : POWER_UP_BONUS.eager
+      let bonus = override ?? (humanPlaying ? POWER_UP_BONUS.withHuman : POWER_UP_BONUS.eager)
       if (mateGraph != null) {
         const mine = nearest(graph, spots)
         const theirs = nearest(mateGraph, spots)
@@ -483,7 +609,7 @@ export default class TeammateBrain implements TankController {
       }
       for (const t of spots) {
         if (graph.dist[t] === Infinity) continue
-        goals.push({ spot: t, face: null, cost: graph.dist[t] - bonus, graph })
+        goals.push({ spot: t, face: null, cost: graph.dist[t] - bonus, graph, kind: 'znajdźka' })
       }
     }
     return goals
@@ -504,7 +630,14 @@ export default class TeammateBrain implements TankController {
       }
       const cost = graph.dist[ordered[0]] - OPEN_DEFENSE_BONUS
       if (cost === Infinity || ordered.length < 2) continue
-      goals.push({ spot: ordered[ordered.length - 1], face: null, cost, graph, route: ordered })
+      goals.push({
+        spot: ordered[ordered.length - 1],
+        face: null,
+        cost,
+        graph,
+        route: ordered,
+        kind: 'obrona',
+      })
     }
     return goals
   }
@@ -524,7 +657,8 @@ export default class TeammateBrain implements TankController {
       if (graph.dist[t] === Infinity) continue
       const pos = spotToTankPos(t)
       const offset = (Math.abs(pos.x - target.x) + Math.abs(pos.y - target.y)) / 8
-      goals.push({ spot: t, face: 'up', cost: graph.dist[t] + offset * GUARD_OFFSET_COST, graph })
+      const cost = graph.dist[t] + offset * GUARD_OFFSET_COST
+      goals.push({ spot: t, face: 'up', cost, graph, kind: 'orzeł' })
     }
     return goals
   }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { PILOT_MAX_LEVEL } from '../engine/ai/pilot-skill'
+import type { MateDecision, MateGoalKind, MateMode } from '../engine/debug'
 import { MAX_RANK, STAT_LIMITS, type PlayerLevelStats } from '../engine/tankStats'
 import type { PowerUpName, TankColor, TankLevel } from '../engine/types'
 import { assetUrl, framePaths, loadManifest } from '../render/customSprites'
@@ -39,6 +40,12 @@ export default function DevScreen() {
           </span>
         </header>
         <ControlPanel dev={dev} onLevel={setLevel} />
+      </aside>
+      <aside className="dev-panel dev-mind">
+        <header className="dev-head">
+          <b>TOWARZYSZ · DECYZJE</b>
+        </header>
+        <MateMind state={dev.state} />
       </aside>
       <iframe
         ref={gameRef}
@@ -413,6 +420,149 @@ function PlayerCard({
           </Btn>
         ))}
       </div>
+    </section>
+  )
+}
+
+// ---------- decyzje towarzysza (drzewko z pilot-skill.ts) ----------
+
+const MODE_LABEL: Record<MateMode, string> = {
+  pocisk: 'Zestrzeliwuje pocisk',
+  lufa: 'Schodzi z lufy wroga',
+  ostatni: 'Tryb ostatni',
+  przechwyt: 'Przechwyt',
+  polowanie: 'Polowanie',
+  zasadzka: 'Zasadzka',
+  zwykły: 'Bez drzewka (LV1–4)',
+}
+
+const GOAL_LABEL: Record<MateGoalKind, string> = {
+  strzał: 'pozycja do strzału',
+  przechwyt: 'wróg jadący na orła',
+  zasadzka: 'pole z długą linią ognia',
+  znajdźka: 'znajdźka',
+  obrona: 'otwiera drogę obrony',
+  orzeł: 'czeka przy orle',
+}
+
+interface MindEntry {
+  at: string
+  mode: MateMode
+  goal: MateGoalKind | null
+}
+
+/** odpowiedź na pytanie w drzewku: tak / nie, a null gdy decyzja zapadła wyżej */
+function Question({
+  text,
+  answer,
+  leaf,
+  active,
+}: {
+  text: string
+  answer: boolean | null
+  leaf: string
+  active: boolean
+}) {
+  return (
+    <>
+      <div className={`dev-mind-q ${answer == null ? 'dev-dim' : ''}`}>
+        <span>{text}</span>
+        <b>{answer == null ? '—' : answer ? 'tak' : 'nie'}</b>
+      </div>
+      <div className={`dev-mind-leaf ${active ? 'on' : ''}`}>↳ {leaf}</div>
+    </>
+  )
+}
+
+function MateMind({ state }: { state: DevState | null }) {
+  const decision = state?.mate.decision ?? null
+  const [log, setLog] = useState<MindEntry[]>([])
+  const last = useRef<string>('')
+  useEffect(() => {
+    if (decision == null) return
+    const key = `${decision.mode}|${decision.goal}`
+    if (key === last.current) return
+    last.current = key
+    const at = new Date().toLocaleTimeString('pl-PL')
+    setLog((l) => [{ at, mode: decision.mode, goal: decision.goal }, ...l].slice(0, 14))
+  }, [decision])
+
+  if (state == null || !state.mate.inGame) {
+    return (
+      <p className="dev-note">Towarzysz nie gra. Włącz go w panelu po lewej i wystartuj grę.</p>
+    )
+  }
+  if (decision == null) {
+    return <p className="dev-note">Towarzysz czeka na odrodzenie…</p>
+  }
+  return (
+    <div className="dev-section-list">
+      <MindTree d={decision} />
+      <section className="dev-section">
+        <h3>Teraz</h3>
+        <p className="dev-mind-now">
+          <b>{MODE_LABEL[decision.mode]}</b>
+          <span>cel: {decision.goal == null ? 'brak' : GOAL_LABEL[decision.goal]}</span>
+          <span>wrogów do końca: {decision.botsLeft}</span>
+        </p>
+      </section>
+      <section className="dev-section">
+        <h3>Ostatnie zmiany</h3>
+        <ol className="dev-mind-log">
+          {log.map((e, i) => (
+            <li key={`${e.at}-${i}`}>
+              <small>{e.at}</small> {MODE_LABEL[e.mode]}
+              {e.goal != null && <i> · {GOAL_LABEL[e.goal]}</i>}
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
+  )
+}
+
+function MindTree({ d }: { d: MateDecision }) {
+  const reflex = d.mode === 'pocisk' || d.mode === 'lufa'
+  const tree = d.huntBelow > 0
+  // pytania niżej nie padają, gdy decyzja zapadła wcześniej
+  const last = reflex ? null : d.lastAlive
+  const eagle = last !== false ? null : d.eagleThreat
+  const few = eagle !== false ? null : d.botsLeft <= d.huntBelow
+  return (
+    <section className="dev-section dev-mind-tree">
+      <div className={`dev-mind-leaf ${reflex ? 'on' : ''}`}>
+        Odruchy {reflex ? `· ${MODE_LABEL[d.mode]}` : '· nic nie leci'}
+      </div>
+      {tree ? (
+        <>
+          <Question
+            text="Ostatni żywy?"
+            answer={last}
+            leaf="Tryb ostatni: orzeł, znajdźka, czekaj"
+            active={d.mode === 'ostatni'}
+          />
+          <Question
+            text="Orzeł zagrożony?"
+            answer={eagle}
+            leaf="Przechwyt"
+            active={d.mode === 'przechwyt'}
+          />
+          <Question
+            text={`Wrogów ≤ ${d.huntBelow}? (${d.botsLeft})`}
+            answer={few}
+            leaf="Polowanie"
+            active={d.mode === 'polowanie'}
+          />
+          <div className={`dev-mind-leaf ${d.mode === 'zasadzka' ? 'on' : ''}`}>
+            ↳ nie: Zasadzka w środkowym pasie
+          </div>
+        </>
+      ) : (
+        <p className="dev-note">
+          Drzewko ma tylko LV5. Niższe poziomy wybierają najbliższy cel: strzał, znajdźkę albo straż
+          przy orle.
+        </p>
+      )}
     </section>
   )
 }

@@ -710,6 +710,10 @@ export function createPartyServer({
       inGame: game?.mate != null,
       lives: p?.lives ?? 0,
       alive: p?.alive ?? false,
+      decision:
+        game?.mate != null
+          ? (game.session.scene?.devPilotDecision(game.mate.player) ?? null)
+          : null,
     }
   }
 

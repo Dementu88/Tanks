@@ -25,6 +25,10 @@ export interface AIContext {
   pilots: Pilot[]
   /** miejsca startu graczy (po indeksie gracza) */
   spawns: { x: number; y: number }[]
+  /** wrogowie do końca planszy: na planszy, w trakcie pojawiania się i w kolejce */
+  botsLeft: number
+  /** gracz bez czołgu i bez żyć — wraca, gdy ktoś podniesie znajdźkę (po indeksie gracza) */
+  out: boolean[]
 }
 
 /** 驾驶者在某个 tick 的操作，快照里记下来便于调试 */

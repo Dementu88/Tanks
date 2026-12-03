@@ -1,3 +1,4 @@
+import type { MateDecision } from '../engine/debug'
 import type { PlayerLevelStats } from '../engine/tankStats'
 import type { XpConfig, XpState, XpTrait } from '../engine/sessionXp'
 import type { PowerUpName, TankColor } from '../engine/types'
@@ -235,8 +236,14 @@ export interface DevState {
   frozen: boolean
   /** podgląd tras AI włączony */
   debug: boolean
-  /** towarzysz: level 0 = wyłączony */
-  mate: { level: number; inGame: boolean; lives: number; alive: boolean }
+  /** towarzysz: level 0 = wyłączony; decision = gałąź drzewka decyzji, gdy jest na planszy */
+  mate: {
+    level: number
+    inGame: boolean
+    lives: number
+    alive: boolean
+    decision: MateDecision | null
+  }
   players: DevPlayerState[]
 }
 

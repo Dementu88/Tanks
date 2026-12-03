@@ -1,6 +1,6 @@
 import { describe, it } from 'vitest'
 import { PILOT_MAX_LEVEL, pilotSkill } from '../src/engine/ai/pilot-skill'
-import TeammateBrain, { TEAM_TRY } from '../src/engine/ai/teammate-brain'
+import TeammateBrain, { AMBUSH, TEAM_TRY } from '../src/engine/ai/teammate-brain'
 import BattleScene from '../src/engine/BattleScene'
 import { STEP_MS } from '../src/engine/Game'
 import GameSession, { type PlayerConfig } from '../src/engine/GameSession'
@@ -20,6 +20,7 @@ const HUMAN = Number(process.env.MATE_HUMAN ?? 3)
 /** miejsca „ludzi” 0–3, np. MATE_SEATS="1,2"; towarzysz bierze pierwsze wolne, jak na serwerze */
 const SEATS = (process.env.MATE_SEATS ?? '0').split(',').map(Number)
 Object.assign(TEAM_TRY, JSON.parse(process.env.MATE_TRY ?? '{}'))
+Object.assign(AMBUSH, JSON.parse(process.env.MATE_AMBUSH ?? '{}'))
 /** MATE_LEVELS="0,1,5"; 0 = gra bez towarzysza (punkt odniesienia) */
 const LEVELS = (process.env.MATE_LEVELS ?? '0,1,2,3,4,5').split(',').map(Number)
 for (const [level, patch] of Object.entries(JSON.parse(process.env.PILOT_TRY ?? '{}'))) {
@@ -66,6 +67,8 @@ interface Tally {
   blockedMs: number
   /** średnia odległość towarzysz–człowiek (pola 16 px) */
   distance: number
+  /** średni wiersz towarzysza (pola 16 px od góry, 0–12) */
+  mateRow: number
 }
 
 function play(stageIndex: number, mateLevel: number, seed: number): Tally {
@@ -83,6 +86,7 @@ function play(stageIndex: number, mateLevel: number, seed: number): Tally {
     matePowerUps: 0,
     blockedMs: 0,
     distance: 0,
+    mateRow: 0,
   }
   const seat = (slot: number): PlayerConfig => ({
     control: {
@@ -129,6 +133,8 @@ function play(stageIndex: number, mateLevel: number, seed: number): Tally {
   let last: { x: number; y: number } | null = null
   let distSum = 0
   let distN = 0
+  let rowSum = 0
+  let rowN = 0
   while (session.phase !== 'ended' && elapsed < TIME_LIMIT) {
     session.step(STEP_MS, input)
     elapsed += STEP_MS
@@ -138,6 +144,10 @@ function play(stageIndex: number, mateLevel: number, seed: number): Tally {
       (k) => k.side === 'player' && k.alive && k.color === PLAYER_COLORS[SEATS[0]],
     )
     const mate = tanks.find((k) => k.side === 'player' && k.alive && k.color === 'black')
+    if (mate != null && session.scene?.status === 'playing') {
+      rowSum += mate.y / 16
+      rowN += 1
+    }
     if (human != null && mate != null && session.scene?.status === 'playing') {
       distSum += (Math.abs(human.x - mate.x) + Math.abs(human.y - mate.y)) / 16
       distN += 1
@@ -155,6 +165,7 @@ function play(stageIndex: number, mateLevel: number, seed: number): Tally {
         ? 'eagle'
         : 'dead'
   t.distance = distN > 0 ? distSum / distN : 0
+  t.mateRow = rowN > 0 ? rowSum / rowN : 0
   return t
 }
 
@@ -181,7 +192,7 @@ function inFront(a: Box, b: Box): boolean {
 describe.runIf(process.env.MATE_ARENA)('towarzysz z graczem', () => {
   it('pomocnik czy ciężar', async () => {
     const rows: string[] = [
-      `ludzie na miejscach ${SEATS.join(',')} = pilot LV${HUMAN}, ${STAGES} plansz × ${SEEDS} ziaren, ${JSON.stringify(TEAM_TRY)}`,
+      `ludzie na miejscach ${SEATS.join(',')} = pilot LV${HUMAN}, ${STAGES} plansz × ${SEEDS} ziaren, ${JSON.stringify(TEAM_TRY)} ${process.env.PILOT_TRY ?? ''} ${process.env.MATE_AMBUSH ?? ''}`,
     ]
     for (const level of LEVELS) {
       if (level < 0 || level > PILOT_MAX_LEVEL) continue
@@ -204,7 +215,7 @@ describe.runIf(process.env.MATE_ARENA)('towarzysz z graczem', () => {
           ` | zabicia cz/tow ${avg('humanKills')}/${avg('mateKills')}` +
           ` | znajdźki ${avg('humanPowerUps')}/${avg('matePowerUps')}` +
           ` | mrozi cz ${avg('mateHitHuman')} | blokuje ${(Number(avg('blockedMs')) / 1000).toFixed(1)}s` +
-          ` | odl ${avg('distance')}`,
+          ` | odl ${avg('distance')} | wiersz tow ${avg('mateRow')}`,
       )
     }
     console.log(rows.join('\n'))

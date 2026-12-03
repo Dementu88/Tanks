@@ -45,6 +45,8 @@ function emptyScene(time: number, overrides: Record<string, string> = {}) {
     players: [player],
     pilots: ['human'],
     spawns: [],
+    botsLeft: 20,
+    out: [],
   }
   const brain = new BotBrain()
   brain.move(bot, ctx, STEP_MS) // 规划路线，进入 following

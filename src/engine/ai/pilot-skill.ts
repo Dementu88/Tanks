@@ -24,6 +24,18 @@ export interface PilotSkill {
   lead: boolean
   /** nie strzela, gdy kolega zdąży wjechać w tor pocisku (trafiony kolega stoi zamrożony) */
   friendlyCare: boolean
+  /**
+   * zasadzka: nie goni wrogów pod górę planszy, tylko czeka w środkowym pasie na polu z długą
+   * linią ognia i strzela do tych, którzy zjeżdżają
+   */
+  ambush: boolean
+  /** przy tylu wrogach do końca planszy (i mniej) zasadzka zamienia się w polowanie */
+  huntBelow: number
+  /**
+   * ostatni żywy (gracze bez żyć): broni orła, podnosi tylko bezpieczne znajdźki (każda ożywia
+   * graczy) i rusza się tylko po to
+   */
+  lastStand: boolean
 }
 
 export const PILOT_MIN_LEVEL = 1
@@ -43,6 +55,9 @@ const LEVELS: PilotSkill[] = [
     guardEagle: false,
     lead: false,
     friendlyCare: false,
+    ambush: false,
+    huntBelow: 0,
+    lastStand: false,
   },
   // 2 — zestrzeliwuje pociski, omija lufy, zbiera znajdźki; orła dalej nie pilnuje
   {
@@ -56,6 +71,9 @@ const LEVELS: PilotSkill[] = [
     guardEagle: false,
     lead: false,
     friendlyCare: false,
+    ambush: false,
+    huntBelow: 0,
+    lastStand: false,
   },
   // 3 — broni orła, celuje szybciej, uważa na kolegę przy strzale
   {
@@ -69,6 +87,9 @@ const LEVELS: PilotSkill[] = [
     guardEagle: true,
     lead: false,
     friendlyCare: true,
+    ambush: false,
+    huntBelow: 0,
+    lastStand: false,
   },
   // 4 — pilot z oryginału
   {
@@ -82,8 +103,14 @@ const LEVELS: PilotSkill[] = [
     guardEagle: true,
     lead: false,
     friendlyCare: true,
+    ambush: false,
+    huntBelow: 0,
+    lastStand: false,
   },
-  // 5 — koks: dwa razy szybciej zmienia plan i strzela z wyprzedzeniem. W pomiarach wersja,
+  // 5 — koks: dwa razy szybciej zmienia plan, strzela z wyprzedzeniem i gra według drzewka:
+  // zasadzka w środkowym pasie, polowanie na ostatnich wrogów, tryb ostatniego żywego.
+  // Zasadzka w pomiarach nie zmieniała wygranych, ale towarzysz rzadziej ginął i zostawiał
+  // graczowi więcej zabić — partner zamiast rambo. W pomiarach wersja,
   // która nie schodziła z linii luf („niczego się nie boi”), wygrywała rzadziej niż poziom 4,
   // więc ostrożność zostaje.
   // Smycz (słabszy pilot trzyma się bazy albo gracza) i osłona gracza (pierwszeństwo dla wrogów
@@ -100,6 +127,9 @@ const LEVELS: PilotSkill[] = [
     guardEagle: true,
     lead: true,
     friendlyCare: true,
+    ambush: true,
+    huntBelow: 6,
+    lastStand: true,
   },
 ]
 

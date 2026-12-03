@@ -78,10 +78,24 @@ Każde menu działa tak samo (`src/party/menuInput.ts`):
 - Odrzucone po pomiarach:
   - smycz dla słabszych poziomów (przy bazie albo przy graczu): towarzysz przy bazie ściąga ogień
     na orła;
-  - osłona gracza: wrogowie przy graczu dostają pierwszeństwo, a wygranych jest mniej.
+  - osłona gracza: wrogowie przy graczu dostają pierwszeństwo, a wygranych jest mniej;
+  - połowa planszy według miejsca startu i obrona orła przy graczach — bez różnicy (szum).
+- **LV5 gra według drzewka decyzji** (co 150 ms, `teammate-brain.ts`):
+  1. odruchy: zestrzeliwuje pocisk, schodzi z lufy wroga;
+  2. ostatni żywy (pozostali gracze bez żyć): wróg jadący na orła, bezpieczna znajdźka (każda
+     ożywia graczy), a poza tym czeka przy orle;
+  3. orzeł zagrożony (wróg do 4 s od strzału w orła): przechwyt;
+  4. więcej niż 6 wrogów do końca planszy: zasadzka — czeka w rzędach 5–9 na polu z najdłuższą
+     linią ognia (w górę liczy się podwójnie) i nie goni wrogów pod górę mapy; 6 i mniej:
+     polowanie po całej mapie.
+- Pomiar drzewka (LV5, 8 plansz × 24 ziarna = 192 gry): wygrane bez zmian w granicach szumu
+  (słaby gracz 172 wobec 175, dobry 180 wobec 183). Towarzysz ginie rzadziej (1,4 wobec 1,6),
+  a gracz zabija więcej (8,8 wobec 7,3; dobry gracz 11,5 wobec 9,8), za to sam ginie trochę
+  częściej. Tryb ostatni: orzeł padał w 6 grach zamiast 10. Próg polowania 3 / 6 / 10 — szum.
 - Test w grze: `tryb_developera.bat` → sekcja „Towarzysz” w lewym panelu (LV0–5, bez limitu
   kupionych). ` następny poziom, Shift+` poprzedni — w trakcie gry od razu, także gdy fokus ma
-  okno gry.
+  okno gry. Kolumna „Towarzysz · decyzje” przy oknie gry pokazuje gałąź drzewka, cel, liczbę
+  wrogów do końca i ostatnie zmiany decyzji.
 - Wrogowie zabici przez towarzysza dają XP drużyny tak samo jak zabici przez gracza. Towarzysz
   nie ma profilu ani statystyk.
 - **Symulator**: towarzysz włączony i żadnego gracza → „Puść towarzysza samego”. Gra sam od
