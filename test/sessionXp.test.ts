@@ -242,7 +242,7 @@ describe('nowe ulepszenia XP: szybsze pociski i dłuższa tarcza', () => {
 })
 
 describe('towarzysz NPC jako ulepszenie XP', () => {
-  it('ma własny limit poziomów 1–5 (niezależnie od xp.maxLevel) i rosnący koszt', () => {
+  it('ma własny limit poziomów 1–5 (niezależnie od xp.maxLevel) i podwajany koszt', () => {
     const xp = new SessionXp()
     xp.configure({ ...xp.snapshot().config, enabled: true })
     xp.restore({ bank: 10_000_000 })
@@ -254,7 +254,7 @@ describe('towarzysz NPC jako ulepszenie XP', () => {
     }
     expect(xp.buy('mate')).toBe(false)
     expect(xp.snapshot().levels.mate).toBe(5)
-    expect(costs).toEqual(costs.map((_, i) => costs[0]! * (i + 1)))
+    expect(costs).toEqual(costs.map((_, i) => costs[0]! * 2 ** i))
     // zapis ponad limit przycina się do 5
     xp.restore({ levels: { mate: 9 } })
     expect(xp.snapshot().levels.mate).toBe(5)

@@ -109,8 +109,14 @@ export const levelCap = (trait: XpTrait, maxLevel: number) =>
 export const traitMaxLevel = (state: Pick<XpState, 'maxLevel'>, trait: XpTrait) =>
   levelCap(trait, state.maxLevel)
 
+/**
+ * Cena następnego poziomu: cechy czołgu 1x, 2x, 3x… ceny LV1. Towarzysz 1x, 2x, 4x, 8x…:
+ * każdy poziom pilota to dużo mocniejszy partner, więc podwaja cenę
+ */
 export const xpCost = (state: XpState, trait: XpTrait) =>
-  state.config.costs[trait] * (state.levels[trait] + 1)
+  trait === 'mate'
+    ? state.config.costs.mate * 2 ** state.levels.mate
+    : state.config.costs[trait] * (state.levels[trait] + 1)
 
 export function bonusesFor(config: XpConfig, levels: Record<XpTrait, number>): SessionBonuses {
   if (!config.enabled) return NO_SESSION_BONUSES
