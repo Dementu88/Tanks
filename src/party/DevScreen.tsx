@@ -25,6 +25,8 @@ export default function DevScreen() {
   const [tab, setTab] = useState<'konfiguracja' | 'animacje' | 'wzorce'>('konfiguracja')
   /** poziom wybrany do edycji — ten sam, który ostatnio kliknięto przy graczu */
   const [level, setLevel] = useState(1)
+  /** prawy panel (konfiguracja LV, animacje, wzorce) tylko na żądanie — na co dzień gra i sterowanie */
+  const [tools, setTools] = useState(false)
   const base = `${location.pathname}${location.search}`
 
   useForwardKeys(gameRef)
@@ -38,14 +40,22 @@ export default function DevScreen() {
           <span className={dev.connected ? 'dev-ok' : 'dev-bad'}>
             {dev.connected ? 'połączono' : 'brak połączenia'}
           </span>
+          <Btn
+            on={tools}
+            onClick={() => setTools(!tools)}
+            title="Konfiguracja LV, animacje, wzorce"
+          >
+            Narzędzia
+          </Btn>
         </header>
+        {dev.message != null && (
+          <p className={`dev-msg ${dev.message.ok ? 'dev-ok' : 'dev-bad'}`}>{dev.message.text}</p>
+        )}
+        <section className="dev-section dev-mind">
+          <h3>Decyzje towarzysza</h3>
+          <MateMind state={dev.state} />
+        </section>
         <ControlPanel dev={dev} onLevel={setLevel} />
-      </aside>
-      <aside className="dev-panel dev-mind">
-        <header className="dev-head">
-          <b>TOWARZYSZ · DECYZJE</b>
-        </header>
-        <MateMind state={dev.state} />
       </aside>
       <iframe
         ref={gameRef}
@@ -54,32 +64,31 @@ export default function DevScreen() {
         allow="autoplay; fullscreen; gamepad"
         title="Gra"
       />
-      <aside className="dev-panel">
-        <nav className="dev-tabs">
-          <button
-            className={tab === 'konfiguracja' ? 'on' : ''}
-            onClick={() => setTab('konfiguracja')}
-          >
-            Konfiguracja LV
-          </button>
-          <button className={tab === 'animacje' ? 'on' : ''} onClick={() => setTab('animacje')}>
-            Animacje
-          </button>
-          <button className={tab === 'wzorce' ? 'on' : ''} onClick={() => setTab('wzorce')}>
-            Wzorce
-          </button>
-        </nav>
-        {tab === 'konfiguracja' ? (
-          <ConfigPanel dev={dev} level={level} onLevel={setLevel} />
-        ) : tab === 'animacje' ? (
-          <AnimationsPanel />
-        ) : (
-          <ReferencePanel />
-        )}
-        {dev.message != null && (
-          <p className={`dev-msg ${dev.message.ok ? 'dev-ok' : 'dev-bad'}`}>{dev.message.text}</p>
-        )}
-      </aside>
+      {tools && (
+        <aside className="dev-panel">
+          <nav className="dev-tabs">
+            <button
+              className={tab === 'konfiguracja' ? 'on' : ''}
+              onClick={() => setTab('konfiguracja')}
+            >
+              Konfiguracja LV
+            </button>
+            <button className={tab === 'animacje' ? 'on' : ''} onClick={() => setTab('animacje')}>
+              Animacje
+            </button>
+            <button className={tab === 'wzorce' ? 'on' : ''} onClick={() => setTab('wzorce')}>
+              Wzorce
+            </button>
+          </nav>
+          {tab === 'konfiguracja' ? (
+            <ConfigPanel dev={dev} level={level} onLevel={setLevel} />
+          ) : tab === 'animacje' ? (
+            <AnimationsPanel />
+          ) : (
+            <ReferencePanel />
+          )}
+        </aside>
+      )}
     </div>
   )
 }
@@ -237,6 +246,7 @@ const POWERUPS: { name: PowerUpName; label: string }[] = [
   { name: 'star', label: 'Gwiazdka' },
   { name: 'helmet', label: 'Hełm' },
   { name: 'shovel', label: 'Łopata' },
+  { name: 'mate', label: 'Towarzysz LV5' },
   { name: 'grenade', label: 'Granat' },
   { name: 'timer', label: 'Zegar' },
   { name: 'tank', label: '+Czołg' },
@@ -484,7 +494,7 @@ function MateMind({ state }: { state: DevState | null }) {
     if (key === last.current) return
     last.current = key
     const at = new Date().toLocaleTimeString('pl-PL')
-    setLog((l) => [{ at, mode: decision.mode, goal: decision.goal }, ...l].slice(0, 14))
+    setLog((l) => [{ at, mode: decision.mode, goal: decision.goal }, ...l].slice(0, 6))
   }, [decision])
 
   if (state == null || !state.mate.inGame) {
@@ -496,28 +506,22 @@ function MateMind({ state }: { state: DevState | null }) {
     return <p className="dev-note">Towarzysz czeka na odrodzenie…</p>
   }
   return (
-    <div className="dev-section-list">
+    <>
       <MindTree d={decision} />
-      <section className="dev-section">
-        <h3>Teraz</h3>
-        <p className="dev-mind-now">
-          <b>{MODE_LABEL[decision.mode]}</b>
-          <span>cel: {decision.goal == null ? 'brak' : GOAL_LABEL[decision.goal]}</span>
-          <span>wrogów do końca: {decision.botsLeft}</span>
-        </p>
-      </section>
-      <section className="dev-section">
-        <h3>Ostatnie zmiany</h3>
-        <ol className="dev-mind-log">
-          {log.map((e, i) => (
-            <li key={`${e.at}-${i}`}>
-              <small>{e.at}</small> {MODE_LABEL[e.mode]}
-              {e.goal != null && <i> · {GOAL_LABEL[e.goal]}</i>}
-            </li>
-          ))}
-        </ol>
-      </section>
-    </div>
+      <p className="dev-mind-now">
+        <b>{MODE_LABEL[decision.mode]}</b>
+        <span>cel: {decision.goal == null ? 'brak' : GOAL_LABEL[decision.goal]}</span>
+        <span>wrogów do końca: {decision.botsLeft}</span>
+      </p>
+      <ol className="dev-mind-log">
+        {log.map((e, i) => (
+          <li key={`${e.at}-${i}`}>
+            <small>{e.at}</small> {MODE_LABEL[e.mode]}
+            {e.goal != null && <i> · {GOAL_LABEL[e.goal]}</i>}
+          </li>
+        ))}
+      </ol>
+    </>
   )
 }
 
@@ -529,7 +533,7 @@ function MindTree({ d }: { d: MateDecision }) {
   const eagle = last !== false ? null : d.eagleThreat
   const few = eagle !== false ? null : d.botsLeft <= d.huntBelow
   return (
-    <section className="dev-section dev-mind-tree">
+    <div className="dev-mind-tree">
       <div className={`dev-mind-leaf ${reflex ? 'on' : ''}`}>
         Odruchy {reflex ? `· ${MODE_LABEL[d.mode]}` : '· nic nie leci'}
       </div>
@@ -563,7 +567,7 @@ function MindTree({ d }: { d: MateDecision }) {
           przy orle.
         </p>
       )}
-    </section>
+    </div>
   )
 }
 

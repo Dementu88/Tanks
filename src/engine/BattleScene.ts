@@ -37,7 +37,7 @@ import { testCollide, type Rect } from './physics/geometry'
 import BotBrain from './ai/bot-brain'
 import type { AIContext, TankController, TankIntent } from './ai/controller'
 import TeammateBrain from './ai/teammate-brain'
-import { clampPilotLevel, PILOT_DEFAULT_LEVEL } from './ai/pilot-skill'
+import { clampPilotLevel, PILOT_DEFAULT_LEVEL, PILOT_MAX_LEVEL } from './ai/pilot-skill'
 import { buildSpots, type Spot } from './ai/spots'
 import { updateBullets, type BulletTankHit } from './systems/bullet'
 import { updateAnimations } from './systems/animation'
@@ -65,6 +65,9 @@ export type LoseReason = 'dead' | 'eagle'
 
 /** 队友命中的冻结时长（ms） */
 const FREEZE_DURATION = 1000
+
+/** znajdźka towarzysza: tyle ms gra na LV5 */
+export const MATE_BOOST_MS = 60_000
 
 interface PlayerSlot {
   state: PlayerState
@@ -98,6 +101,8 @@ export default class BattleScene {
   /** shovel 道具状态机 */
   private shovelPhase: ShovelPhase = 'none'
   private shovelTimer = 0
+  /** znajdźka towarzysza: tyle ms towarzysz gra na LV5 */
+  private mateBoostTimer = 0
   private shovelBlinkToggles = 0
   private shovelSteelShown = false
   private readonly brains = new Map<number, BotBrain>()
@@ -431,7 +436,10 @@ export default class BattleScene {
   private spawnPowerUp(): void {
     const playerTanks = this.players.map((p) => p.tank).filter((t): t is Tank => t != null)
     const { random } = this.options
-    const name = determinePowerUpName(this.map, playerTanks, random)
+    const mate = this.players.some(
+      (p) => p.state.npc === true && (p.tank != null || p.flicker != null || p.state.lives > 0),
+    )
+    const name = determinePowerUpName(this.map, playerTanks, random, mate)
     const positions = validPowerUpPositions(this.map)
     const pos =
       positions.length > 0
@@ -564,10 +572,12 @@ export default class BattleScene {
       return keyboardController(input, slot.state.control)
     }
     slot.brain ??= new TeammateBrain()
-    slot.brain.setLevel(slot.state.pilotLevel)
+    const boosted = slot.state.npc === true && this.mateBoostTimer > 0
+    const level = boosted ? PILOT_MAX_LEVEL : slot.state.pilotLevel
+    slot.brain.setLevel(level)
     // poziom towarzysza można zmienić w trakcie gry — kropki idą za nim
     if (slot.state.npc === true && slot.tank != null) {
-      slot.tank.dots = clampPilotLevel(slot.state.pilotLevel ?? PILOT_DEFAULT_LEVEL)
+      slot.tank.dots = clampPilotLevel(level ?? PILOT_DEFAULT_LEVEL)
     }
     return slot.brain
   }
@@ -575,6 +585,7 @@ export default class BattleScene {
   /** 推进一个定步 */
   step(delta: number, input: InputManager): void {
     this.refreshSessionBonuses()
+    if (this.mateBoostTimer > 0) this.mateBoostTimer = Math.max(0, this.mateBoostTimer - delta)
     // Input/AI → Movement → Fire
     const ctx = this.aiContext()
     for (const slot of this.players) {
@@ -774,6 +785,9 @@ export default class BattleScene {
         break
       case 'shovel':
         this.startShovel()
+        break
+      case 'mate':
+        this.mateBoostTimer = MATE_BOOST_MS
         break
     }
   }

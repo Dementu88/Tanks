@@ -24,7 +24,8 @@ export type Input =
 export type ExplosionShape = 's0' | 's1' | 's2' | 'b0' | 'b1'
 
 /** 6 种道具 */
-export type PowerUpName = 'tank' | 'star' | 'grenade' | 'timer' | 'helmet' | 'shovel'
+/** mate = towarzysz NPC na LV5 przez MATE_BOOST_MS (pojawia się tylko, gdy towarzysz gra) */
+export type PowerUpName = 'tank' | 'star' | 'grenade' | 'timer' | 'helmet' | 'shovel' | 'mate'
 
 /** 引擎向外播放音效的端口（由 AudioManager 实现，引擎不依赖具体实现） */
 export interface AudioPort {

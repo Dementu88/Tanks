@@ -5,6 +5,25 @@ import { bitmap, type ColorScheme } from './draw'
 const scheme: ColorScheme = { ' ': 'none', w: '#FFFFFF', g: '#ADADAD', b: '#00424A' }
 
 const DATA: Record<PowerUpName, string[]> = {
+  // czołg z pięcioma kropkami poziomu — towarzysz na LV5
+  mate: [
+    ' wwwwwwwwwwwwwg ',
+    'w             wb',
+    'w bwbwbwbwbwbbwb',
+    'w bbbbbwgg bbbwb',
+    'w bwwwwgggb bbwb',
+    'w b    gggb bbwb',
+    'w bbbwggbbgb bwb',
+    'w bbwgggggbb bwb',
+    'w bgbg      g wb',
+    'w bggwwwwgggb wb',
+    'w b w w w wbg wb',
+    'w bb ggggggg bwb',
+    'w bbb       bbwb',
+    'gwwwwwwwwwwwwwwg',
+    ' bbbbbbbbbbbbbb ',
+    '                ',
+  ],
   tank: [
     ' wwwwwwwwwwwwwg ',
     'w             wb',
@@ -122,6 +141,7 @@ export const POWER_UP_NAMES: PowerUpName[] = [
   'timer',
   'helmet',
   'shovel',
+  'mate',
 ]
 
 export function drawPowerUp(ctx: CanvasRenderingContext2D, name: PowerUpName): void {

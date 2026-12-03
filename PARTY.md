@@ -58,8 +58,11 @@ Każde menu działa tak samo (`src/party/menuInput.ts`):
   Weteran, Koks). Zmienia ekran albo Gracz 1 (`{ t: 'mate', delta }`). Towarzysz zajmuje pierwsze
   wolne miejsce, jest zawsze czarny, a kropki nad czołgiem pokazują poziom. Przy czterech graczach
   nie gra.
-- Towarzysza **kupuje się w Rozwoju XP** jak inne ulepszenia (`xp.costs.mate`, koszt rośnie z
-  poziomem). Każdy kupiony poziom to poziom pilota 1–5, niezależnie od `xp.maxLevel`. Z graczami da
+- Towarzysza **kupuje się w Rozwoju XP** jak inne ulepszenia (`xp.costs.mate` to cena LV1, każdy
+  następny poziom kosztuje dwa razy więcej: 3000, 6000, 12000, 24000, 48000 XP).
+- **Znajdźka towarzysza** (czołg z pięcioma kropkami): losuje się tylko, gdy towarzysz gra. Kto ją
+  podniesie, ten daje towarzyszowi LV5 na 60 s (`MATE_BOOST_MS`); potem wraca do kupionego
+  poziomu. Każdy kupiony poziom to poziom pilota 1–5, niezależnie od `xp.maxLevel`. Z graczami da
   się go ustawić najwyżej do kupionego poziomu (`mateMax` w stanie pokoju); bez graczy (symulator)
   i przy wyłączonym XP — wszystkie poziomy.
 - To zwykły czołg gracza prowadzony przez pilota (`src/engine/ai/teammate-brain.ts`). Poziom to

@@ -76,6 +76,7 @@ export function determinePowerUpName(
   map: TerrainMap,
   playerTanks: Tank[],
   random: () => number,
+  withMate = false,
 ): PowerUpName {
   if (map.eagle != null) {
     const eagleSpot = getTankSpot(map.eagle)
@@ -91,5 +92,7 @@ export function determinePowerUpName(
     return 'star'
   }
   const names: PowerUpName[] = ['tank', 'star', 'grenade', 'timer', 'helmet', 'shovel']
+  // znajdźka towarzysza tylko wtedy, gdy towarzysz gra — bez niego losowanie jak w oryginale
+  if (withMate) names.push('mate')
   return names[Math.floor(random() * names.length)]
 }

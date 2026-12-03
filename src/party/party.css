@@ -1010,10 +1010,11 @@ body.party-pad {
   width: 340px;
   border-right: 1px solid var(--hud-dim);
 }
-/* decyzje towarzysza: wąska kolumna tuż przy oknie gry */
+/* decyzje towarzysza: na górze lewego panelu */
 .dev-mind {
-  width: 250px;
-  border-right: 1px solid var(--hud-dim);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .dev-mind-q {
   display: flex;
