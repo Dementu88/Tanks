@@ -81,6 +81,10 @@ body.party .xp-bullet {
 body.party .xp-shield {
   --xp-color: #e6ffd6;
 }
+/* towarzysz to nie cecha czołgu, więc inny odcień niż zielenie — widać, do którego LV jest kupiony */
+body.party .xp-mate {
+  --xp-color: #5ad8ff;
+}
 .xp-level {
   display: flex !important;
   gap: 4px;
